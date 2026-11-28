@@ -14,10 +14,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          curl --fail --location --max-time 100 --retry 1 'https://videos.pexels.com/video-files/7586158/7586158-hd_1920_1080_24fps.mp4' -o mixer.mp4
-          curl --fail --location --max-time 100 --retry 1 'https://videos.pexels.com/video-files/13283744/13283744-uhd_3840_2160_25fps.mp4' -o mic.mp4
-          ffmpeg -v error -y -i mixer.mp4 -an -vf 'scale=1920:1080,setsar=1' -c:v libx264 -preset fast -crf 17 evidence/mixer.mp4
-          ffmpeg -v error -y -i mic.mp4 -an -vf 'scale=1920:1080,setsar=1' -c:v libx264 -preset fast -crf 17 evidence/mic.mp4
+          curl --fail --location --max-time 100 --retry 1 'https://videos.pexels.com/video-files/7586158/7586158-hd_1920_1080_24fps.mp4' -o evidence/mixer.mp4
+          curl --fail --location --max-time 100 --retry 1 'https://videos.pexels.com/video-files/13283744/13283744-uhd_3840_2160_25fps.mp4' -o evidence/mic.mp4
           sha256sum evidence/*.mp4 > evidence/checksums.txt
       - uses: actions/upload-artifact@v6
         with:
