@@ -30,6 +30,7 @@ def propose(state, assets, words, instruction):
         if scanned>=12: break
         if key=='source' or not a.get('has_video') or a.get('music'): continue
         if {str(t).casefold() for t in a.get('keywords',[])} & {'finished','captioned','baked-subtitles','baked-titles','a-b-proof'}:continue
+        if 'approved_range' in a:continue # use documentary or local vision for reviewed clips
         scanned+=1
         try:
             v=creative.visual(a)

@@ -73,6 +73,12 @@ def propose(state,assets,words,instruction,*,model=None,request=None):
         scanned+=1
         n=min(60 if terms(instruction)&{'fast','energetic','punchy'} else 90,tl.duration_frames(a['duration']))
         if n<30:continue
+        if 'approved_range' in a:
+            from studio_sequence_documentary import windows
+            n=min(n,a['approved_range'][1]-a['approved_range'][0])
+            alternatives=windows(a,n)
+            if alternatives:groups.append([(key,a['path'],off,n) for q,off in alternatives])
+            continue
         if a['duration']>24:
             try:alternatives=scout.scan(a['path'],a['duration'],n)
             except (ValueError,OSError,RuntimeError,subprocess.TimeoutExpired):continue

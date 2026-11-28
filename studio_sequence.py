@@ -40,6 +40,9 @@ def validate(state,assets,*,check_versions=True):
         if asset not in assets or not assets[asset].get(kind):raise ValueError(f'Missing or incompatible asset: {asset}')
         integer(start,0,tl.MAX_FRAMES);integer(n,1,tl.MAX_FRAMES)
         if start+n>tl.duration_frames(assets[asset]['duration']):raise ValueError('Media range exceeds available footage')
+        if 'approved_range' in assets[asset]:
+            lo,hi=assets[asset]['approved_range']
+            if start<lo or start+n>hi:raise ValueError('Media range exceeds reviewed footage interval')
     for p in base['pieces']:
         bounds(p['asset'],p['start'],p['length'],'has_video')
         if p['audio']:bounds(p['audio'],p['audio_start'],p['length'],'has_audio')

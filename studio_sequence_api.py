@@ -1,10 +1,11 @@
 """Project-scoped persistent sequence endpoints; reuses the app's job lifecycle."""
 from pathlib import Path
-import re,time,os,tempfile,uuid,shutil
-from fastapi import APIRouter,HTTPException,UploadFile,File
+import re,time,os,tempfile,uuid,shutil,json
+from fastapi import APIRouter,HTTPException,UploadFile,File,Form
 from fastapi.responses import FileResponse
 from pydantic import BaseModel,Field
 import studio_sequence as seq
+import studio_sequence_documentary as documentary
 import studio_sequence_creative as creative
 import studio_sequence_render as renderer
 import studio_timeline as tl
@@ -18,7 +19,7 @@ class Request(BaseModel):
     revision:int=Field(ge=0)
     instruction:str=Field(default='',max_length=500)
     model:str=Field(default='',max_length=120)
-    mode:str=Field(default='direct',pattern=r'^(direct|film|semantic)$')
+    mode:str=Field(default='direct',pattern=r'^(direct|film|semantic|documentary)$')
     review_picture:bool=False
     deep_review:bool=False
     encoder:str=Field(default='auto',pattern=r'^(auto|cpu|gpu)$')
@@ -43,6 +44,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             if k in ('source','brand-music') or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,39}',k):continue
             try:assets[k]=asset(item['path'],keys,any(v.casefold() in ('music','soundtrack','score','instrumental') for v in keys))
             except (ValueError,OSError,RuntimeError):continue
+        assets.update({k:v for k,v in documentary.assets(root).items() if k not in assets})
         folder=root/'sequence-music'
         if folder.is_dir() and not folder.is_symlink():
             for track in sorted(folder.iterdir())[:8]:
@@ -63,6 +65,14 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         def f():
             _,_,a,store=context(pid);return {**store.get(),'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
         return respond(f)
+    @router.post('/footage')
+    def upload_footage(pid:str,metadata:str=Form(...),file:UploadFile=File(...)):
+        def f():
+            root,_,_,_=context(pid)
+            if len(metadata)>8192:raise ValueError('Footage metadata exceeds limit')
+            return documentary.import_clip(root,file.file,file.filename or '',json.loads(metadata),probe_media)
+        try:return respond(f)
+        finally:file.file.close()
     @router.post('/music')
     def upload_music(pid:str,file:UploadFile=File(...)):
         def f():
@@ -105,6 +115,8 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     def suggest(pid:str,body:Request):
         def f():
             _,data,a,store=context(pid);s=store.snapshot(body.revision)
+            if body.mode=='documentary':
+                return {**documentary.propose(s,a,data.get('original_words') or [],body.instruction),'revision':body.revision}
             if body.mode=='semantic':
                 from studio_sequence_semantic import propose
                 return {**propose(s,a,data.get('original_words') or [],body.instruction),'revision':body.revision}
@@ -138,6 +150,12 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                     check_cancel(job);words=tl.remap_words(data.get('original_words') or [],s['base']);caption=out.with_suffix('.vtt');temp=caption.with_suffix('.tmp')
                     try:temp.write_text(edit.to_vtt(edit.cues_from_words(words)),encoding='utf-8');os.replace(temp,caption)
                     finally:temp.unlink(missing_ok=True)
+                    credits=documentary.credits(s,a)
+                    if credits['footage']:
+                        path=out.with_suffix('.json');temp=path.with_suffix('.tmp')
+                        try:temp.write_text(json.dumps(credits,ensure_ascii=False,indent=2),encoding='utf-8');os.replace(temp,path)
+                        finally:temp.unlink(missing_ok=True)
+                        encoding['credits']=f'/api/projects/{pid}/sequence/output/{job}.json'
                     with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'video':f'/api/projects/{pid}/sequence/output/{job}.mp4','captions':f'/api/projects/{pid}/sequence/output/{job}.vtt','revision':body.revision,'seconds':s['base']['frames']/30,**encoding})
                 except Exception as exc:fail_job(job,exc,started)
             try:executor.submit(worker)
@@ -146,8 +164,8 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         return respond(f)
     @router.get('/output/{filename}')
     def output(pid:str,filename:str):
-        if not re.fullmatch('[a-f0-9]{32}\\.(mp4|vtt)',filename):raise HTTPException(404,'Unknown export')
+        if not re.fullmatch('[a-f0-9]{32}\\.(mp4|vtt|json)',filename):raise HTTPException(404,'Unknown export')
         p=project_dir(pid)/('sequence-'+filename)
         if not p.is_file() or p.is_symlink():raise HTTPException(404,'Export is not ready')
-        return FileResponse(p,media_type='video/mp4' if p.suffix=='.mp4' else 'text/vtt',filename='SkellyMotion-Sequence'+p.suffix)
+        return FileResponse(p,media_type={'.mp4':'video/mp4','.vtt':'text/vtt','.json':'application/json'}[p.suffix],filename='SkellyMotion-Sequence'+p.suffix)
     return router
