@@ -1,7 +1,7 @@
-name: Skell Science studio footage
+name: Skell Science performance and record detail
 on:
   push:
-    branches: [staging/skell-science-studio-footage-20261128]
+    branches: [staging/skell-science-performance-footage-20261128]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,12 +14,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          curl --fail --location --max-time 100 --retry 1 'https://videos.pexels.com/video-files/7586158/7586158-hd_1920_1080_24fps.mp4' -o evidence/mixer.mp4
-          curl --fail --location --max-time 100 --retry 1 'https://videos.pexels.com/video-files/13283744/13283744-uhd_3840_2160_25fps.mp4' -o evidence/mic.mp4
+          curl --fail --location --max-time 100 --retry 1 'https://videos.pexels.com/video-files/7586640/7586640-hd_1920_1080_24fps.mp4' -o evidence/singer.mp4
+          curl --fail --location --max-time 100 --retry 1 'https://videos.pexels.com/video-files/17374909/17374909-hd_1920_1080_25fps.mp4' -o evidence/record.mp4
           sha256sum evidence/*.mp4 > evidence/checksums.txt
       - uses: actions/upload-artifact@v6
         with:
-          name: SkellScience-Studio-Editing-Media
+          name: SkellScience-Performance-Editing-Media
           path: evidence/
           if-no-files-found: error
           retention-days: 2
