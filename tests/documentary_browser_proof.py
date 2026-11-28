@@ -70,7 +70,8 @@ def main():
                 page.locator('#seqEncoder').select_option('cpu')
                 page.locator('#seqRender').click()
                 link=page.locator('#seqOutput').get_by_text('Download footage credits',exact=True);link.wait_for(timeout=120000)
-                credits=page.request.get(link.get_attribute('href')).json()
+                from urllib.parse import urljoin
+                credits=page.request.get(urljoin(page.url,link.get_attribute('href'))).json()
                 assert credits['footage'][0]['credit']['title']=='Record stylus'
                 assert credits['footage'][0]['source_start_frame']>=30
                 page.locator('#seqOutput').screenshot(path=str(OUT/'documentary-export.png'))
