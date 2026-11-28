@@ -1,7 +1,7 @@
-name: Motion consolidated production compact installer verification
+name: Motion documentary compact installer verification
 on:
   push:
-    branches: [staging/motion-production-consolidated-20261128]
+    branches: [staging/motion-documentary-compact-20261128]
     paths:
       - 'packaging/direct-media/**'
       - 'studio_research_*.py'
@@ -28,7 +28,7 @@ permissions:
   actions: read
 concurrency:
   group: direct-media-half-size-${{ github.ref }}-${{ github.event_name == 'push' && 'push' || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/motion-production-consolidated-20261128' }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging/motion-documentary-compact-20261128' }}
 jobs:
   candidate:
     runs-on: windows-latest
@@ -44,7 +44,7 @@ jobs:
       - name: Verify exact product revision
         shell: pwsh
         run: |
-          $expected=@{'server.py'='25844eb6bb61795188d8e238e96a920fca3f0f93';'studio_sequence_model.py'='63552586cd95399b03e8cbbf0b3700e921a88f75';'studio_sequence_render.py'='8868c2bb335ae3b947c451461ec0528a8e0f104d';'studio_sequence_vision.py'='d6729ef1ce2a4e3c51c208d42ad47f4ac320f738';'studio_sequence_semantic.py'='a6026369ba678197bedc96a1e6fb1c975065f72f';'studio_voice_alignment.py'='b50245431ea229102a7641cf6abc170b6d428f82';'tests/test_sequence_vision.py'='f1ceb7a912d69e835bdc718d51f553dac1da5a2c';'studio_creator.py'='05b09f72b37c933f5b73e985a87e632b81d3cd29';'studio_expression_worker.py'='9e5b1fe2c71d8557b5f5af19dbcfd18404298630';'studio_sequence_shot_scan.py'='9c5a6f4fd7d8d1a59c8bc013c1bf999a70c999cf';'studio_sequence_visual_review.py'='d5d9fb6c05880720feb97cb7f6f7a4916cfb901c';'packaging/direct-media/package_direct.ps1'='5f0ca4c1587f93fc3c414c58d88c7801cd4cc234';'studio_sequence_api.py'='2b5fc900e6255838ce7596efd3330df2bc5c9b03';'studio_sequence_deep_review.py'='2af9df3cc98b2d7655fd13a3325029c0b18ea833'}
+          $expected=@{'server.py'='25844eb6bb61795188d8e238e96a920fca3f0f93';'studio_sequence_model.py'='63552586cd95399b03e8cbbf0b3700e921a88f75';'studio_sequence_render.py'='8868c2bb335ae3b947c451461ec0528a8e0f104d';'studio_sequence_vision.py'='d6729ef1ce2a4e3c51c208d42ad47f4ac320f738';'studio_sequence_semantic.py'='f0670a8f10d83078468974485169d950a9d3dd85';'studio_voice_alignment.py'='b50245431ea229102a7641cf6abc170b6d428f82';'tests/test_sequence_vision.py'='f1ceb7a912d69e835bdc718d51f553dac1da5a2c';'studio_creator.py'='05b09f72b37c933f5b73e985a87e632b81d3cd29';'studio_expression_worker.py'='9e5b1fe2c71d8557b5f5af19dbcfd18404298630';'studio_sequence_shot_scan.py'='9c5a6f4fd7d8d1a59c8bc013c1bf999a70c999cf';'studio_sequence_visual_review.py'='d5d9fb6c05880720feb97cb7f6f7a4916cfb901c';'packaging/direct-media/package_direct.ps1'='5f0ca4c1587f93fc3c414c58d88c7801cd4cc234';'studio_sequence_api.py'='0ead166825171a5856f8b7316b8c6e397e4ef7a6';'studio_sequence_deep_review.py'='2af9df3cc98b2d7655fd13a3325029c0b18ea833';'studio_sequence_documentary.py'='3571044bdcb24aaeb3a9305bcb24ee8f931fa297';'studio_sequence.py'='04fd0851be6adcfff7cc47712495fdacc63caf58';'studio_sequence_autofilm.py'='d84db21362af51f198bb51b558c8d7a39eb2585e';'static/index.html'='7fc46dae3e65054cd468f0e8e5a4760bfaef13f6';'static/autoclip.js'='14c1e8fb6a09235df5d3531c7ef6ee37fe05ac62'}
           foreach ($file in $expected.Keys) {
             if ((git hash-object $file) -ne $expected[$file]) { throw "Unexpected product source: $file" }
           }
@@ -159,7 +159,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: success()
         with:
-          name: SkellyMotion-Consolidated-Production-Compact-Windows-Setup
+          name: SkellyMotion-Documentary-Compact-Windows-Setup
           path: direct-stage/dist/installer/SkellyMotion-Setup.exe
           compression-level: 0
           if-no-files-found: error
