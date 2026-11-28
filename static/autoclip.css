@@ -192,3 +192,9 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 #sequencePanel .documentary-proposal-line {font-size:12px;line-height:1.55;color:#d0ded2;overflow-wrap:anywhere}
 #sequencePanel .documentary-credit {font-size:12px;line-height:1.55;color:#adc5b1;overflow-wrap:anywhere;border-left:2px solid #77a68b;padding-left:9px;margin:5px 0 8px}
 @media(max-width:620px){#sequencePanel .documentary-fields{grid-template-columns:minmax(0,1fr)}}
+
+#sequencePanel .documentary-footage {padding:12px 14px}
+#sequencePanel .documentary-fields {gap:8px 14px;align-items:start}
+#sequencePanel .documentary-fields textarea {min-height:38px}
+#sequencePanel .documentary-hint {margin:6px 0 8px}
+#sequencePanel .documentary-fields input:not([type=checkbox]),#sequencePanel .documentary-fields select,#sequencePanel .documentary-fields textarea {padding:6px 8px}

@@ -65,6 +65,9 @@ def main():
                 page.set_viewport_size({'width':960,'height':623})
                 details.locator('summary').scroll_into_view_if_needed()
                 details.screenshot(path=str(OUT/'documentary-form-compact.png'))
+                page.locator('#seqFootageUpload').scroll_into_view_if_needed()
+                assert page.locator('#seqFootageUpload').is_visible()
+                page.screenshot(path=str(OUT/'documentary-compact-action-visible.png'))
                 overflow=details.evaluate('(e)=>e.scrollWidth-e.clientWidth')
                 assert overflow<=2,overflow
                 page.locator('#seqEncoder').select_option('cpu')
