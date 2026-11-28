@@ -1,0 +1,30 @@
+name: Skell Science licensed documentary media
+on:
+  push:
+    branches: [staging/skell-science-cinematic-media-20261128]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Retrieve verified CC0 source footage
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          curl --fail --location --retry 2 --max-time 90 --user-agent 'SkellScience research film/1.0 (public media attribution)' 'https://upload.wikimedia.org/wikipedia/commons/1/1a/Pumpjack_at_the_Kern_River_Oil_Field.webm' -o evidence/oil.webm
+          echo '721ed127451c9226ebe59e653c266b38a32755c0  evidence/oil.webm' | sha1sum -c -
+          curl --fail --location --retry 2 --max-time 90 --user-agent 'SkellScience research film/1.0 (public media attribution)' 'https://upload.wikimedia.org/wikipedia/commons/e/e8/Silver_and_black_studio_microphone_condenser.jpg' -o evidence/mic.jpg
+          echo '16a4a2d57f123f9d888e6f31e143839885b8ca6f  evidence/mic.jpg' | sha1sum -c -
+          sha256sum evidence/* > evidence/sha256.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SkellScience-CC0-Documentary-Media
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
