@@ -1,0 +1,27 @@
+name: Skell Science studio footage
+on:
+  push:
+    branches: [staging/skell-science-studio-footage-20261128]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Retrieve licensed recording studio clips
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          curl --fail --location --max-time 100 --retry 1 'https://videos.pexels.com/video-files/7586158/7586158-hd_1920_1080_24fps.mp4' -o mixer.mp4
+          curl --fail --location --max-time 100 --retry 1 'https://videos.pexels.com/video-files/13283744/13283744-uhd_3840_2160_25fps.mp4' -o mic.mp4
+          ffmpeg -v error -y -i mixer.mp4 -an -vf 'scale=1920:1080,setsar=1' -c:v libx264 -preset fast -crf 17 evidence/mixer.mp4
+          ffmpeg -v error -y -i mic.mp4 -an -vf 'scale=1920:1080,setsar=1' -c:v libx264 -preset fast -crf 17 evidence/mic.mp4
+          sha256sum evidence/*.mp4 > evidence/checksums.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SkellScience-Studio-Editing-Media
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 2
