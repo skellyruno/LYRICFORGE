@@ -177,3 +177,18 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 .creator-script-stats{display:block;color:#a6b9aa;font-size:11px;font-variant-numeric:tabular-nums;line-height:1.5;margin-top:4px;overflow-wrap:anywhere}
 .creator-panel textarea{resize:vertical;min-height:48px;max-width:100%;box-sizing:border-box}
 .creator-panel .render-btn{min-height:34px;white-space:normal}
+
+/* Reviewed local footage: form and cue proof; scope to this editor only. */
+#sequencePanel .documentary-footage {border:1px solid #34443a;border-radius:9px;padding:14px 16px;background:#111a15;margin:12px 0 16px;min-width:0}
+#sequencePanel .documentary-footage summary {font-size:15px;font-weight:650;color:#dfebdf;cursor:pointer}
+#sequencePanel .documentary-hint {font-size:12px;line-height:1.5;color:#b2c0b5;margin:8px 0 12px}
+#sequencePanel .documentary-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;max-width:100%;align-items:start}
+#sequencePanel .documentary-fields label {display:flex;flex-direction:column;gap:5px;color:#d0ded2;font-size:12px;min-width:0}
+#sequencePanel .documentary-fields .documentary-wide {grid-column:1/-1}
+#sequencePanel .documentary-fields input:not([type=checkbox]),#sequencePanel .documentary-fields select,#sequencePanel .documentary-fields textarea {width:100%;max-width:100%;min-width:0;box-sizing:border-box;color:#e6eee8;background:#1b2420;border:1px solid #39493e;border-radius:6px;padding:8px;font:inherit}
+#sequencePanel .documentary-fields textarea {resize:vertical}
+#sequencePanel .documentary-fields .clip-check {display:flex;flex-direction:row;align-items:center;gap:8px}
+#sequencePanel .documentary-fields button {justify-self:start}
+#sequencePanel .documentary-proposal-line {font-size:12px;line-height:1.55;color:#d0ded2;overflow-wrap:anywhere}
+#sequencePanel .documentary-credit {font-size:12px;line-height:1.55;color:#adc5b1;overflow-wrap:anywhere;border-left:2px solid #77a68b;padding-left:9px;margin:5px 0 8px}
+@media(max-width:620px){#sequencePanel .documentary-fields{grid-template-columns:minmax(0,1fr)}}
