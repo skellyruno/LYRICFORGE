@@ -2,15 +2,14 @@
 Person/head detections use OpenCV's bundled classifiers; moving and surface
 candidates are geometric proposals, not semantic object/plane classifications.
 """
-import math
-
 KINDS={'performer','moving','surface'}
 
 def _rect(x,y,w,h,W,H):
     # Pad small detections to the minimum trackable rectangle.
     w=min(W,max(.10*W,w));h=min(H,max(.10*H,h))
     x=max(0,min(W-w,x));y=max(0,min(H-h,y))
-    return [round(x/W,6),round(y/H,6),round(w/W,6),round(h/H,6)]
+    a,b,c,d=round(x/W,6),round(y/H,6),round(w/W,6),round(h/H,6)
+    return [a,b,min(c,round(1-a,6)),min(d,round(1-b,6))]
 
 def _iou(a,b):
     x,y,w,h=a;u,v,p,q=b
@@ -40,7 +39,14 @@ def propose(image,kind,following=None):
         hull=cv2.contourArea(cv2.convexHull(p))
         spread=hull/max(1.,c*d*W*H)
         if spread<.10:return
-        texture=min(1.,len(p)/75)*.55+min(1.,spread/.5)*.45
+        # Favor distributed texture, occupied cells and centered support over a
+        # large window padded with empty space. Scores are ranking only.
+        local=(p-np.array([a*W,b*H]))/np.array([c*W,d*H])
+        bins=np.clip((local*4).astype(int),0,3)
+        occupancy=len(set(map(tuple,bins)))/16
+        balance=max(0.,1.-float(np.linalg.norm(local.mean(axis=0)-.5))*2)
+        density=min(1.,len(p)*.032/(c*d*W*H/1000))
+        texture=.25*min(1.,len(p)/75)+.25*min(1.,spread/.70)+.25*occupancy+.15*balance+.10*density
         score=texture if motion is None else .45*texture+.55*motion
         raw.append({'region':r,'label':label,'score':round(float(score),3),'features':int(len(p))})
     if kind=='performer':

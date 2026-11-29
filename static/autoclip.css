@@ -177,3 +177,12 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 .creator-script-stats{display:block;color:#a6b9aa;font-size:11px;font-variant-numeric:tabular-nums;line-height:1.5;margin-top:4px;overflow-wrap:anywhere}
 .creator-panel textarea{resize:vertical;min-height:48px;max-width:100%;box-sizing:border-box}
 .creator-panel .render-btn{min-height:34px;white-space:normal}
+
+/* Compact region discovery controls; no changes to the rest of Clip Studio. */
+#seqTrackCandidates{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#seqTrackCandidates:empty{display:none}
+#seqTrackCandidates button[aria-pressed="true"]{border-color:#74d8dd;background:#233e40;color:#f2ffff}
+#seqTrackPreviewStatus{color:#b9cfc2;flex:1;min-width:160px;overflow-wrap:anywhere}
+#seqTrackFrame{max-width:min(640px,100%)}
+#seqTracking .preset-bar{align-items:flex-end}
+#seqTracking .preset-bar input[type=number]{width:76px;max-width:100%;box-sizing:border-box}

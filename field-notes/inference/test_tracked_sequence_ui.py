@@ -59,8 +59,13 @@ def test_browser_region_drag(tmp_path):
             page.locator('#seqTrackDiscover').select_option('surface')
             page.locator('#seqTrackPreview').click()
             frame=page.locator('#seqTrackFrame');frame.wait_for(state='visible')
-            proposal=page.locator('#seqTrackCandidates button').first;proposal.click()
+            proposal=page.locator('#seqTrackCandidates button').first
+            assert proposal.get_attribute('aria-pressed')=='true'
             assert page.locator('#seqTrackMode').input_value()=='perspective'
+            page.set_viewport_size({'width':860,'height':720})
+            page.locator('#seqTracking').screenshot(path='tracked-discovery-compact.png')
+            assert page.locator('#seqTracking').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            page.set_viewport_size({'width':1280,'height':900})
             page.locator('#seqTracking').screenshot(path='tracked-discovery-editor.png')
             frame.scroll_into_view_if_needed();r=frame.bounding_box();assert r and r['width']>100
             page.mouse.move(r['x']+.16*r['width'],r['y']+.20*r['height']);page.mouse.down()

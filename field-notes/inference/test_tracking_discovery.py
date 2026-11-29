@@ -36,7 +36,8 @@ def test_longer_track(tmp_path):
 
 def test_ripple_tracks(tmp_path):
     p=tmp_path/'source.mp4';p.write_bytes(b'fixture')
-    a={'source':dict(path=p,duration=40.,has_video=True,has_audio=True)}
+    q=tmp_path/'cutaway.mp4';q.write_bytes(b'cutaway fixture')
+    a={'source':dict(path=p,duration=40.,has_video=True,has_audio=True),'cutaway':dict(path=q,duration=40.,has_video=True,has_audio=True)}
     s=seq.initial(a)
     def put(s,at=150,length=120,id='track'):
         return seq.apply(s,{'op':'put','layer':dict(id=id,kind='tracked',at=at,length=length,region=[.1,.1,.3,.3])},a)
@@ -44,14 +45,14 @@ def test_ripple_tracks(tmp_path):
     shifted=seq.apply(s,{'op':'ripple','instruction':'cut 1 to 2'},a)
     assert shifted['layers'][0]['at']==120 and shifted['layers'][0]['region']==s['layers'][0]['region']
     assert graphic.preview_source(shifted,120)==graphic.preview_source(s,150)
-    inserted=seq.apply(s,{'op':'ripple','instruction':'insert source at 1 for 1 muted'},a)
+    inserted=seq.apply(s,{'op':'ripple','instruction':'insert cutaway at 1 for 1 muted'},a)
     assert inserted['layers'][0]['at']==180 and graphic.preview_source(inserted,180)==graphic.preview_source(s,150)
     trimmed=seq.apply(s,{'op':'ripple','instruction':'cut 8 to 10'},a)
     assert trimmed['layers'][0]['length']==90
     gone=seq.apply(s,{'op':'ripple','instruction':'cut 4 to 10'},a)
     assert gone['layers']==[] and 'Removed tracked' in gone['ripple_report'][0]
-    for instruction in ('cut 4 to 6','cut 6 to 7','insert source at 6 for 1 muted','replace 5 to 7 with source from 10 keep audio'):
-        with pytest.raises(ValueError):seq.apply(s,{'op':'ripple','instruction':instruction},a)
+    for instruction,message in [('cut 4 to 6','tracking anchor'),('cut 6 to 7','tracking anchor'),('insert cutaway at 6 for 1 muted','splits a tracked shot'),('replace 5 to 7 with cutaway from 10 keep audio','Replacement intersects')]:
+        with pytest.raises(ValueError,match=message):seq.apply(s,{'op':'ripple','instruction':instruction},a)
     for i in range(7):s=put(s,at=i*30,length=30,id='track-'+str(i))
     assert len(s['layers'])==8
     with pytest.raises(ValueError,match='Tracking budget'):put(s,id='ninth')

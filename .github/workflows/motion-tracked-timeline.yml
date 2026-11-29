@@ -8,6 +8,7 @@ on:
       - 'field-notes/inference/test_tracking_discovery.py'
       - 'studio_sequence*.py'
       - 'static/autoclip.js'
+      - 'static/autoclip.css'
       - 'static/index.html'
       - 'field-notes/inference/test_tracked_graphic.py'
       - 'field-notes/inference/test_tracked_sequence_integration.py'
@@ -38,6 +39,7 @@ jobs:
           name: tracked-timeline-ui
           path: |
             tracked-discovery-editor.png
+            tracked-discovery-compact.png
             tracked-region-editor.png
             tracked-timeline-lane.png
           if-no-files-found: warn
