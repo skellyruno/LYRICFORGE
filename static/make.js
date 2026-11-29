@@ -39,7 +39,7 @@ const TABS = [
       { name: 'emblem_opening', label: 'Intro', type: 'select', value: 'off', options: [...MV_MARK,['late_reveal','Delayed musical reveal']] },
       { name: 'emblem_accents', label: 'Musical punctuation', type: 'select', value: 'off', options: [['off','Off'],['overlay','Soft overlay'],['insert','Short signature insert']] },
       { name: 'emblem_ending', label: 'Outro', type: 'select', value: 'off', options: MV_MARK },
-      { name: 'emblem_ink', label: 'Artwork color', type: 'select', value: 'white', options: [['white','Monochrome white'],['original','Original Skelly green']] },
+      { name: 'emblem_ink', label: 'Artwork color', type: 'select', value: 'white', options: [['white','Monochrome white'],['original','Original Skelly green'],['alternate','Alternate green / white'],['green','Solid emerald'],['red','Solid crimson'],['gold','Solid gold']] },
       { name: 'emblem_size', label: 'Emblem size', type: 'select', value: 'medium', options: [['small','Small'],['medium','Medium'],['large','Large']] },
       ASPECT, RES,
       { name: 'title', label: 'Song title (optional)', type: 'text', max: 70 }, { name: 'artist', label: 'Artist (optional)', type: 'text', max: 60 },

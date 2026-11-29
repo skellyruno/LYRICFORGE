@@ -135,3 +135,25 @@ def test_phrase_change():
     rate=11025;t=np.arange(rate*24)/rate;y=np.sin(2*np.pi*90*t)*.3;y[rate*12:]=np.sin(2*np.pi*1500*t[rate*12:])*.3
     a={'bars':[{'start':i,'end':i+2} for i in range(0,24,2)]}
     assert any(abs(x['time']-12)<=2 for x in phrase_candidates(y,a));assert phrase_candidates(np.zeros_like(y),a)==[]
+
+def test_independent_emblem_palette(tmp_path):
+    import studio_mv_emblem as em
+    from pathlib import Path
+    from PIL import Image
+    import numpy as np
+    settings=em.config('card','overlay','card',ink='alternate')
+    a=grid();cuts=d.plan(a,12,d.resolve('golden'))
+    events=em.schedule(a,cuts,12,30,settings)
+    assert [x['ink'] for x in events]==['original' if i%2==0 else 'white' for i in range(len(events))]
+    images=em.artwork(Path('static/skelly-skull.png'),tmp_path,320,180,settings)
+    original=np.array(Image.open(images['original:reveal']))
+    white=np.array(Image.open(images['white:reveal']))
+    assert np.array_equal(original[:,:,3],white[:,:,3])
+    assert not np.array_equal(original[:,:,:3],white[:,:,:3])
+    args=[];parts=[]
+    em.graph(args,parts,'base',events,images,30,1)
+    for event in events:assert str(images[event['ink']+':'+event['mode']]) in args
+    for ink in ('green','red','gold'):
+        path=em.artwork(Path('static/skelly-skull.png'),tmp_path,320,180,em.config(ink=ink))['reveal']
+        im=np.array(Image.open(path));assert np.any(im[:,:,3]>0)
+    with pytest.raises(ValueError):em.config(ink='unsupported')

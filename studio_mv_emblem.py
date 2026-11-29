@@ -7,7 +7,8 @@ import math
 
 MODES={'off','card','dissolve','reveal'}
 OPENINGS=MODES|{'late_reveal'}
-INKS={'white','original'}
+INKS={'white','original','green','red','gold','alternate'}
+SOLID_INKS={'white':(235,235,235),'green':(103,189,68),'red':(217,64,67),'gold':(214,177,94)}
 ACCENTS={'off','overlay','insert'}
 
 def config(opening='off',punctuation='off',ending='off',ink='white',size='medium'):
@@ -40,10 +41,23 @@ def schedule(analysis,cuts,duration,fps,settings):
         for at in sorted(chosen):
             # A short restrained graphic interruption, not a white strobe.
             add(at,max(3,round(.18*fps)) if settings['punctuation']=='insert' else round(.65*fps),settings['punctuation'],'accent')
-    return sorted(events,key=lambda e:e['at'])
+    events=sorted(events,key=lambda e:e['at'])
+    if settings.get('ink')=='alternate':
+        for i,event in enumerate(events):event['ink']='original' if i%2==0 else 'white'
+    return events
 
 def artwork(source,folder,width,height,settings=None):
     settings=settings or config()
+    if settings.get('ink')=='alternate':
+        result={}
+        for ink in ('original','white'):
+            images=_artwork(source,folder,width,height,dict(settings,ink=ink),prefix=f'{ink}-')
+            result.update({f'{ink}:{key}':value for key,value in images.items()})
+        result['black']=result['original:black']
+        return result
+    return _artwork(source,folder,width,height,settings)
+
+def _artwork(source,folder,width,height,settings,prefix=''):
     source=Path(source);folder=Path(folder)
     if not source.is_file():raise ValueError('Skelly emblem artwork is missing')
     with Image.open(source) as im:
@@ -52,26 +66,29 @@ def artwork(source,folder,width,height,settings=None):
     if not bbox:raise ValueError('Skelly emblem artwork is empty')
     mark=mark.crop(bbox)
     edge=max(16,round(min(width,height)*{'small':.18,'medium':.27,'large':.38}[settings.get('size','medium')]));mark.thumbnail((edge,edge),Image.Resampling.LANCZOS)
-    if settings.get('ink','white')=='white':
-        alpha=mark.getchannel('A');mark=Image.new('RGBA',mark.size,(235,235,235,0));mark.putalpha(alpha)
+    ink=settings.get('ink','white')
+    if ink in SOLID_INKS:
+        alpha=mark.getchannel('A');mark=Image.new('RGBA',mark.size,(*SOLID_INKS[ink],0));mark.putalpha(alpha)
     # Preserve the authored logo pixels; do not copy the reference emblem or
     # replace the artwork with a generated glyph.
     pos=((width-mark.width)//2,(height-mark.height)//2)
     for name,bg,opacity in [('card',(4,5,5,255),1.),('overlay',(0,0,0,0),.72),('insert',(0,0,0,0),.48),('reveal',(0,0,0,0),1.)]:
         image=Image.new('RGBA',(width,height),bg);m=mark.copy()
         if opacity<1:m.putalpha(m.getchannel('A').point(lambda a:round(a*opacity)))
-        image.alpha_composite(m,pos);image.save(folder/('mv-emblem-'+name+'.png'))
-    Image.new('RGBA',(width,height),(4,5,5,255)).save(folder/'mv-emblem-black.png')
-    return {name:folder/('mv-emblem-'+name+'.png') for name in ('card','overlay','insert','reveal','black')}
+        image.alpha_composite(m,pos);image.save(folder/('mv-emblem-'+prefix+name+'.png'))
+    Image.new('RGBA',(width,height),(4,5,5,255)).save(folder/('mv-emblem-'+prefix+'black.png'))
+    return {name:folder/('mv-emblem-'+prefix+name+'.png') for name in ('card','overlay','insert','reveal','black')}
 
 def graph(args,parts,video,events,images,fps,first_input):
     if not events:return video
     if len(events)>10:raise ValueError('Too many emblem events')
     index=first_input
+    event_ink=None
     def overlay(video,key,at,n,fade_in=0,fade_out=0):
         nonlocal index
         label=f'em{index}';out=f'emv{index}'
-        args.extend(['-loop','1','-framerate',str(fps),'-i',str(images[key])])
+        asset_key=f'{event_ink}:{key}' if event_ink and key!='black' else key
+        args.extend(['-loop','1','-framerate',str(fps),'-i',str(images[asset_key])])
         chain=f'[{index}:v]format=rgba,trim=end_frame={n},setpts=PTS-STARTPTS'
         if fade_in:chain+=f',fade=t=in:s=0:n={fade_in}:alpha=1'
         if fade_out:chain+=f',fade=t=out:s={n-fade_out}:n={fade_out}:alpha=1'
@@ -80,6 +97,7 @@ def graph(args,parts,video,events,images,fps,first_input):
         index+=1
         return out
     for e in events:
+        event_ink=e.get('ink')
         n,at,mode=e['frames'],e['at'],e['mode']
         fade=max(1,min(round(.18*fps),n//3))
         if mode=='reveal':
