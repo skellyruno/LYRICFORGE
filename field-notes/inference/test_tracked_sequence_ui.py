@@ -63,6 +63,11 @@ def test_browser_region_drag(tmp_path):
             assert proposal.get_attribute('aria-pressed')=='true'
             assert '1.2s checked' in page.locator('#seqTrackPreviewStatus').inner_text()
             assert page.locator('#seqTrackMode').input_value()=='perspective'
+            page.locator('#seqTrackStyle').select_option('subject')
+            assert page.locator('#seqTrackMode').input_value()=='pose'
+            assert page.locator('#seqSubjectHint').is_visible()
+            page.locator('#seqTracking').screenshot(path='selected-performer-controls.png')
+            page.locator('#seqTrackMode').select_option('perspective')
             page.locator('#seqTrackStyle').select_option('behind')
             assert page.locator('#seqModelHint').is_visible()
             page.locator('#seqTracking').screenshot(path='performer-model-controls.png')

@@ -2,7 +2,7 @@
 import math
 from pathlib import Path
 
-STYLES = {'outline', 'target', 'title', 'decal', 'scene', 'behind'}
+STYLES = {'outline', 'target', 'title', 'decal', 'scene', 'behind', 'subject'}
 ASPECTS = {'landscape': (16,9), 'portrait': (9,16), 'square': (1,1)}
 
 
@@ -16,6 +16,7 @@ def config(layer):
     style=layer.get('style','outline'); aspect=layer.get('aspect','landscape'); mode=layer.get('mode','similarity')
     if style not in STYLES or aspect not in ASPECTS or mode not in ('similarity','perspective','pose','hand'):
         raise ValueError('Unsupported tracked graphic setting')
+    if style=='subject' and mode!='pose':raise ValueError('Behind selected performer requires a body anchor')
     text=layer.get('text','')
     if not isinstance(text,str) or len(text)>48 or any(not 32<=ord(c)<=126 for c in text):
         raise ValueError('Use up to 48 printable ASCII characters for the graphic label')
@@ -51,7 +52,7 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
     n=layer['length']
     if c['mode'] in ('pose','hand'):
         from studio_performer import track as performer_track
-        result=performer_track(base,layer['at']/30,n/30,c['region'],mode=c['mode'],cancel=cancel)
+        result=performer_track(base,layer['at']/30,n/30,c['region'],mode=c['mode'],cancel=cancel,include_matte=c['style']=='subject')
     else:result=track(base,layer['at']/30,n/30,c['region'],mode=c['mode'],recover=c['style'] in ('scene','behind'),cancel=cancel)
     if abs(result['fps']-30)>1e-5 or len(result['frames'])!=n or result['source_first_frame']!=layer['at']:
         raise RuntimeError('Tracking clock does not match sequence frames')
@@ -64,7 +65,7 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
         cv2.line(canvas,(cx,cy-radius//3),(cx,cy+radius//3),color,line,cv2.LINE_AA)
     elif c['style']=='outline':
         cv2.rectangle(canvas,(x0,y0),(x1,y1),color,line,cv2.LINE_AA)
-    if c['style'] in ('decal','scene','behind'):
+    if c['style'] in ('decal','scene','behind','subject'):
         label=c['text'] or 'SKELL';available=max(1,x1-x0-12)
         font=min(font,max(.18,available/max(1,cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,1,1)[0][0])))
         (tw,th),bl=cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,font,1)
@@ -110,6 +111,11 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
                         else:warped[:,:,3]=np.rint(warped[:,:,3]*(1-foreground)).astype(np.uint8)
             else:
                 warped=cv2.warpPerspective(canvas,px,(width,height),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT,borderValue=(0,0,0,0))
+                if c['style']=='subject':
+                    from studio_performer_continuity import subject_matte
+                    foreground=subject_matte(row.get('subject_matte'),width,height)
+                    if not row.get('visible',True) or foreground is None:warped[:]=0;semantic_hidden+=1
+                    else:warped[:,:,3]=np.rint(warped[:,:,3]*(1-foreground)).astype(np.uint8)
             if i%30==0 and shutil.disk_usage(folder).free<64*1024*1024:raise RuntimeError('Insufficient space for tracked graphics')
             if not cv2.imwrite(str(folder/f'{i:04d}.png'),warped,[cv2.IMWRITE_PNG_COMPRESSION,1]):raise RuntimeError('Could not write tracked graphic frame')
     finally:

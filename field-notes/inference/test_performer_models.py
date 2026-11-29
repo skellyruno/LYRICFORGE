@@ -67,3 +67,18 @@ def test_matte_cut():
         def probability(self,frame):return (frame[:,:,0]>100).astype(np.float32)*.6
     t=TemporalMatte(Fake());a=np.full((180,320,3),240,np.uint8);b=np.zeros_like(a)
     t.update(a);m,c=t.update(b);assert not m.any() and c==0
+
+def test_selected_subject_matte():
+    from studio_performer_continuity import encode_subject_mask,subject_matte
+    from studio_tracked_graphic import config
+    p=np.zeros((33,3),np.float32);v=np.zeros(33,bool)
+    for i,x,y in [(11,70,45),(12,110,45),(23,75,100),(24,105,100)]:
+        p[i]=[x,y,0];v[i]=True
+    mask=np.zeros((180,320),np.uint8);mask[20:170,45:135]=255
+    encoded=encode_subject_mask(mask,p,v);assert encoded
+    result=subject_matte(encoded,1920,1080)
+    assert result.shape==(1080,1920) and result[450,540]>.99 and result[450,1200]<.01
+    assert encode_subject_mask(np.roll(mask,160,axis=1),p,v) is None
+    assert subject_matte(None,320,180) is None
+    with pytest.raises(ValueError,match='body anchor'):
+        config(dict(region=[.2,.2,.3,.4],style='subject',mode='similarity',aspect='landscape',text=''))

@@ -60,7 +60,11 @@ class Performer:
             if np.min(hi-lo)<5:continue
             from studio_tracking_discovery import _rect
             region=_rect(float(lo[0]),float(lo[1]),float(hi[0]-lo[0]),float(hi[1]-lo[1]),W,H)
-            rows.append(dict(region=region,points=pts,valid=valid,anchors=anchors,confidence=conf,crop=candidate.copy()))
+            # Retain the per-pose mask only in the current observation; the
+            # track stores a compressed mask only when explicitly requested.
+            row=dict(region=region,points=pts,valid=valid,anchors=anchors,confidence=conf,crop=candidate.copy())
+            if kind=='pose' and raw[3].shape==(H,W):row['pose_mask']=raw[3]
+            rows.append(row)
         if not rows and enhance and float(cv.cvtColor(frame,cv.COLOR_BGR2GRAY).mean())<65:
             # A bounded exposure lift for detection only; never modify output footage.
             lut=np.rint(255*(np.arange(256)/255)**.65).astype(np.uint8)
@@ -108,9 +112,10 @@ def choose(rows,region):
     if len(ranked)>1 and ranked[1][0]>.15 and ranked[0][0]-ranked[1][0]<.08:return None
     return ranked[0][1]
 
-def track(path,start,seconds,region,*,mode,model=None,cancel=lambda:None):
+def track(path,start,seconds,region,*,mode,model=None,cancel=lambda:None,include_matte=False):
     import cv2
     if mode not in ('pose','hand') or not(math.isfinite(start) and start>=0 and .2<=seconds<=30):raise ValueError('Invalid performer tracking range')
+    if include_matte and mode!='pose':raise ValueError('Selected performer matte requires a body anchor')
     model=model or Performer(body=mode=='pose',hands=mode=='hand')
     cap=cv2.VideoCapture(str(Path(path).resolve(strict=True)))
     try:
@@ -159,6 +164,9 @@ def track(path,start,seconds,region,*,mode,model=None,cancel=lambda:None):
             norm=np.diag([1/W,1/H,1.]);inv=np.diag([W,H,1.])
             row={'frame':i,'seconds':i/fps,'matrix':(norm@m@inv).tolist(),'inliers':count,'confidence':conf,'error_px':error,'visible':visible}
             if visible:
+                if include_matte:
+                    from studio_performer_continuity import encode_subject_mask
+                    row['subject_matte']=encode_subject_mask(current.get('pose_mask'),current['points'],current['valid'])
                 row['landmarks']=[[round(float(p[0]/W),5),round(float(p[1]/H),5),round(float(p[2]/max(W,H)),5),bool(v)] for p,v in zip(current['points'],current['valid'])]
             rows.append(row)
         if gap:raise ValueError('Performer anchor unresolved at end of shot')

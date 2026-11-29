@@ -44,3 +44,27 @@ def detect_continuous(model,frame,kind,previous,last_row,region,index):
         current=choose(model.detect(frame,kind),region)
         if current is not None:return current,'detector'
     return None,'missing'
+
+def encode_subject_mask(mask,points,valid):
+    """Require the selected pose's mask to overlap its torso and encode it.
+    Do not substitute an all-person or predicted mask on detection failure.
+    """
+    import cv2 as cv
+    if mask is None or mask.ndim!=2 or not mask.size:return None
+    h,w=mask.shape;binary=(mask>127).astype(np.uint8)*255
+    anchors=[i for i in (11,12,23,24) if valid[i]]
+    if len(anchors)<3:return None
+    xy=points[anchors,:2].mean(0);cx,cy=np.rint(xy).astype(int)
+    if not(0<=cx<w and 0<=cy<h):return None
+    radius=max(2,round(min(w,h)*.025));local=binary[max(0,cy-radius):min(h,cy+radius+1),max(0,cx-radius):min(w,cx+radius+1)]
+    if np.mean(local>0)<.25 or not .003<=np.mean(binary>0)<=.85:return None
+    ok,data=cv.imencode('.png',binary,[cv.IMWRITE_PNG_COMPRESSION,3]);return data.tobytes() if ok else None
+
+def subject_matte(encoded,width,height):
+    import cv2 as cv
+    if encoded is None:return None
+    mask=cv.imdecode(np.frombuffer(encoded,np.uint8),cv.IMREAD_GRAYSCALE)
+    if mask is None or not mask.size:return None
+    mask=cv.resize(mask.astype(np.float32)/255,(width,height),interpolation=cv.INTER_LINEAR)
+    # Subtle edge feather, not depth reconstruction or a physical shadow.
+    return cv.GaussianBlur(mask,(0,0),max(.7,min(width,height)/720)).clip(0,1)
