@@ -64,3 +64,18 @@ def test_decal_frames(tmp_path):
     assert report['frames']==60
     first=cv2.imread(str(tmp_path/'decal/0000.png'),-1);last=cv2.imread(str(tmp_path/'decal/0059.png'),-1)
     assert first[:,:,3].max()>110 and not np.array_equal(first,last)
+
+
+def test_continuous_discovery_screen(tmp_path):
+    from pathlib import Path
+    raw=tmp_path/'raw.mp4';footage(raw)
+    assets={'source':dict(path=raw,duration=2.,has_video=True,has_audio=False)}
+    state=seq.initial(assets);picture=graphic.preview_frame(state,assets,0,640,360)
+    image,rows,count,message=graphic.discover(state,assets,0,640,360,'surface',picture,60)
+    assert image.startswith(b'\xff\xd8') and rows and count==45 and not message
+    assert all(r['checked_frames']==45 and r['min_confidence']>=.65 for r in rows)
+    raw2=tmp_path/'cut.mp4';footage(raw2,cut=True)
+    assets={'source':dict(path=raw2,duration=2.,has_video=True,has_audio=False)}
+    state=seq.initial(assets);picture=graphic.preview_frame(state,assets,15,640,360)
+    _,rows,count,message=graphic.discover(state,assets,15,640,360,'surface',picture,45)
+    assert count==45 and not rows and 'continuous tracking check' in message

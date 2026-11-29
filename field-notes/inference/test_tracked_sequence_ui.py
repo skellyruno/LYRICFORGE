@@ -31,7 +31,7 @@ def test_preview_endpoint(tmp_path):
     good=client.post(url+'/tracking-frame',json={'revision':0,'at':6,'format':'720p'})
     assert good.status_code==200 and base64.b64decode(good.json()['image']).startswith(b'\xff\xd8')
     suggested=client.post(url+'/tracking-frame',json={'revision':0,'at':6,'discover':'surface'})
-    assert suggested.status_code==200 and suggested.json()['candidates']
+    assert suggested.status_code==200 and suggested.json()['candidates'] and suggested.json()['checked_frames']==30
     assert client.post(url+'/tracking-frame',json={'revision':0,'at':60}).status_code==422
     assert client.post(url+'/tracking-frame',json={'revision':1,'at':6}).status_code==409
     assert client.post(url+'/tracking-frame',json={'revision':0,'at':6,'format':'../file'}).status_code==422
@@ -61,6 +61,7 @@ def test_browser_region_drag(tmp_path):
             frame=page.locator('#seqTrackFrame');frame.wait_for(state='visible')
             proposal=page.locator('#seqTrackCandidates button').first
             assert proposal.get_attribute('aria-pressed')=='true'
+            assert '1.2s checked' in page.locator('#seqTrackPreviewStatus').inner_text()
             assert page.locator('#seqTrackMode').input_value()=='perspective'
             page.set_viewport_size({'width':860,'height':720})
             page.locator('#seqTracking').screenshot(path='tracked-discovery-compact.png')

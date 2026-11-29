@@ -20,6 +20,7 @@ class TrackingFrame(BaseModel):
     revision:int=Field(ge=0,strict=True)
     at:int=Field(ge=0,strict=True)
     discover:str=Field(default='manual',pattern=r'^(manual|performer|moving|surface)$')
+    length:int=Field(default=30,ge=30,le=900,strict=True)
     format:str=Field(default='720p',pattern=r'^(720p|1080p|portrait|square)$')
 class Request(BaseModel):
     revision:int=Field(ge=0)
@@ -114,12 +115,12 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             w,h=FORMATS[body.format]
             try:picture=tracked.preview_frame(state,assets,body.at,w,h)
             except subprocess.TimeoutExpired as exc:raise ValueError('Tracking reference frame timed out') from exc
-            candidates=[]
+            candidates=[];checked=0;message=''
             if body.discover!='manual':
-                try:candidates=tracked.discover(state,assets,body.at,w,h,body.discover,picture)
+                try:picture,candidates,checked,message=tracked.discover(state,assets,body.at,w,h,body.discover,picture,body.length)
                 except subprocess.TimeoutExpired as exc:raise ValueError('Tracking discovery timed out') from exc
             store.snapshot(body.revision)
-            return {'image':base64.b64encode(picture).decode('ascii'),'at':body.at,'revision':body.revision,'candidates':candidates}
+            return {'image':base64.b64encode(picture).decode('ascii'),'at':body.at,'revision':body.revision,'candidates':candidates,'checked_frames':checked,'discovery_message':message}
         return respond(f)
     @router.post('/preview-edit')
     def preview(pid:str,body:Mutation):

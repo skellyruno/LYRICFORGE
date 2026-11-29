@@ -114,13 +114,71 @@ def preview_frame(state, assets, at, width, height):
     return result.stdout
 
 
-def discover(state, assets, at, width, height, kind, image):
+# Optional discovery requests must not monopolize the editor worker pool.
+from threading import BoundedSemaphore
+_DISCOVERY_SLOTS=BoundedSemaphore(2)
+
+def discover(state, assets, at, width, height, kind, image, length=30):
+    """Verify automatic proposals over a real, bounded, normalized shot sample.
+
+    The first 1–1.5 seconds are analyzed continuously. This is a screening
+    check, not a guarantee of the complete requested track.
+    """
     from studio_tracking_discovery import propose
-    following=None
-    if kind=='moving':
-        asset,src=preview_source(state,at)
-        for step in (6,3,1):
-            if at+step>=state['base']['frames']:continue
-            if preview_source(state,at+step)==(asset,src+step):
-                following=preview_frame(state,assets,at+step,width,height);break
-    return propose(image,kind,following)
+    from studio_planar_track import track
+    import os, subprocess, tempfile, time
+    try:
+        import cv2
+    except ImportError as exc:raise RuntimeError('Automatic region discovery requires optional OpenCV') from exc
+    if type(length) is not int or not 30<=length<=900:raise ValueError('Choose a 1–30 second tracking duration')
+    if not _DISCOVERY_SLOTS.acquire(blocking=False):raise RuntimeError('Tracking discovery is busy; try again')
+    try:
+        asset,src=preview_source(state,at);path=Path(assets[asset]['path'])
+        if not path.is_file() or path.is_symlink():raise ValueError('Missing picture asset')
+        cursor=0;remaining=0
+        for p in state['base']['pieces']:
+            end=cursor+p['length']
+            if cursor<=at<end:
+                remaining=end-at;break
+            cursor=end
+        frames=min(length,45,remaining)
+        if frames<30:return image,[],0,'Less than one uninterrupted second remains in this shot'
+        # Match the fitted 30fps export canvas, limiting the analysis resolution.
+        factor=min(1,960/max(width,height));w=max(2,round(width*factor/2)*2);h=max(2,round(height*factor/2)*2)
+        vf=f'fps=30,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p'
+        with tempfile.TemporaryDirectory(prefix='motion-discovery-') as tmp:
+            clip=Path(tmp)/'sample.mp4'
+            proc=subprocess.run(['ffmpeg','-hide_banner','-nostdin','-v','error','-y','-ss',f'{src/30:.9f}','-i',str(path.resolve()),'-map','0:v:0','-an','-vf',vf,'-frames:v',str(frames),'-c:v','libx264','-preset','ultrafast','-crf','16','-threads','2',str(clip)],capture_output=True,timeout=15,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            if proc.returncode or not clip.is_file():raise RuntimeError('Could not decode tracking discovery sample')
+            cap=cv2.VideoCapture(str(clip))
+            try:
+                ok,first=cap.read()
+                if not ok:raise ValueError('Could not decode tracking discovery sample')
+                ok,jpg=cv2.imencode('.jpg',first,[cv2.IMWRITE_JPEG_QUALITY,92])
+                if not ok:raise ValueError('Could not encode discovery reference')
+                image=jpg.tobytes()
+                following=None
+                if kind=='moving':
+                    cap.set(cv2.CAP_PROP_POS_FRAMES,6);ok,next_frame=cap.read()
+                    if ok:
+                        ok,jpg=cv2.imencode('.jpg',next_frame,[cv2.IMWRITE_JPEG_QUALITY,92])
+                        if ok:following=jpg.tobytes()
+            finally:cap.release()
+            candidates=propose(image,kind,following)
+            if not candidates:return image,[],frames,'No suitable region was found in the reference frame'
+            stable=[];deadline=time.monotonic()+15
+            def cancel():
+                if time.monotonic()>deadline:raise TimeoutError('Tracking discovery screening exceeded its time budget')
+            for candidate in candidates:
+                try:
+                    cancel()
+                    result=track(clip,0,frames/30,candidate['region'],mode='perspective' if kind=='surface' else 'similarity',cancel=cancel)
+                    if abs(result['fps']-30)>1e-5 or len(result['frames'])!=frames:continue
+                    stable.append({**candidate,'checked_frames':frames,'min_confidence':round(min(r['confidence'] for r in result['frames']),3),'max_error_px':round(max(r['error_px'] for r in result['frames']),3)})
+                except ValueError:continue
+                except TimeoutError:break
+            # Prefer stable, well-distributed candidates with low residual.
+            stable.sort(key=lambda r:(-r['score']*r['min_confidence'],r['max_error_px']))
+            message='' if stable else 'No proposed region passed the continuous tracking check'
+            return image,stable,frames,message
+    finally:_DISCOVERY_SLOTS.release()
