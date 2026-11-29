@@ -26,13 +26,17 @@ def cues(samples,rate=11025):
     base=np.convolve(score,np.ones(17)/17,mode='same');salience=np.maximum(0,score-base)
     threshold=max(.18,float(np.percentile(salience,88)))
     peaks=np.where((salience[1:-1]>=salience[:-2])&(salience[1:-1]>salience[2:])&(salience[1:-1]>=threshold))[0]+1
-    selected=[]
+    selected=[];blocked=np.zeros(len(salience),dtype=bool)
     for i in sorted(peaks,key=lambda i:(-salience[i],i)):
-        if any(abs(i-j)<8 for j in selected[-0:]):continue
-        selected.append(int(i))
+        if blocked[i]:continue
+        selected.append(int(i));blocked[max(0,i-7):min(len(blocked),i+8)]=True
         # Bound output and search work over a full song.
         if len(selected)>=3600:break
-    return [{'time':round(float((i*hop+size/2)/rate),4),'strength':round(float(min(1,salience[i]/max(threshold*2,.3))),3),'band':('bass','mid','high')[int(np.argmax(norm[i]))]} for i in sorted(selected)]
+    if not selected:return []
+    # Rank attacks by robust peak salience rather than saturating nearly all
+    # of them at 1.0. Confidence is relative within this song, not a probability.
+    high=max(threshold+.05,float(np.percentile(salience[selected],95)))
+    return [{'time':round(float((i*hop+size/2)/rate),4),'strength':round(float(np.clip((salience[i]-threshold)/(high-threshold),0,1)),3),'band':('bass','mid','high')[int(np.argmax(norm[i]))]} for i in sorted(selected)]
 
 def sections(analysis,duration,fps=30):
     bars=analysis.get('bars',[])

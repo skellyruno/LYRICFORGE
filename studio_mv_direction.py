@@ -52,7 +52,7 @@ def plan(analysis,duration,profile,intensity='auto',fps=30,*,timing='grid',openi
             frame=round(cue['time']*fps)
             if cue['strength']>=.55 and 0<frame<total:
                 cue_map[frame]=max(cue_map.get(frame,0),cue['strength'])
-        grid=sorted(set(grid)|set(cue_map))
+        # Keep the base half-beat grid; only nearby salient attacks may shift a cut.
     period=(beats[-1]-beats[0])/(len(beats)-1)
     if period<=0:return []
     bars=analysis.get('bars',[]);energies=sorted(b['energy'] for b in bars);threshold=energies[len(energies)//2] if energies else .5
@@ -72,8 +72,11 @@ def plan(analysis,duration,profile,intensity='auto',fps=30,*,timing='grid',openi
         if switches:
             boundary=intro_end if at<intro_end else outro_start if at<outro_start else total
             candidates=[v for v in candidates if v<=boundary] or [boundary]
-        # Cues may improve a nearby cut, but never displace it far from the pacing target.
-        end=min(candidates,key=lambda v:abs(v-(at+ideal))-min(1.5,1.5*cue_map.get(v,0)))
+        end=min(candidates,key=lambda v:abs(v-(at+ideal)))
+        if timing=='adaptive' and end not in (total,intro_end,outro_start):
+            minimum=at+max(4,round(.15*fps));maximum=boundary if switches else total
+            nearby=[v for v in range(end-2,end+3) if minimum<=v<=maximum and v in cue_map]
+            if nearby:end=max(nearby,key=lambda v:(cue_map[v]-.10*abs(v-end),-abs(v-end)))
         if switches and 0<boundary-end<max(4,round(.15*fps)):end=boundary
         if total-end<max(4,round(.15*fps)):end=total
         carry=max(-period*fps/2,min(period*fps/2,ideal-(end-at)))

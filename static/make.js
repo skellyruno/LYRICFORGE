@@ -19,7 +19,7 @@ const VIDEO_ACCEPT = 'video/*,.mp4,.mov,.mkv,.webm,.m4v';
 const MV_DIRECTIONS = [['original','Original'],['golden','Golden Hour Cinema'],['noir','Underground Noir'],['clean','Clean Performance'],['kinetic','Kinetic Performance'],['emerald','Emerald Grunge'],['daylight','Daylight Narrative']];
 const MV_OVERRIDES = [['auto','Follow blended direction'],['off','Off'],...MV_DIRECTIONS];
 const MV_SECTIONS=[['auto','Follow main mix'],...MV_DIRECTIONS];
-const MV_MARK=[['off','Off'],['card','Black emblem card'],['dissolve','Dissolve over footage']];
+const MV_MARK=[['off','Off'],['card','Black emblem card'],['dissolve','Dissolve over footage'],['reveal','Emblem reveal']];
 const TABS = [
   { id: 'mv', title: 'Music video', endpoint: '/api/music-video', go: 'Make the music video',
     blurb: 'Mix two visual directions, then override camera, color and beat accents independently. Edits follow a steady beat grid; scene-aware depth effects remain in development.',
@@ -36,9 +36,11 @@ const TABS = [
       { name: 'timing', label: 'Music timing', type: 'select', value: 'grid', options: [['grid','Beat grid'],['adaptive','Adaptive attack cues (beta)']] },
       { name: 'opening_direction', label: 'Opening direction', type: 'select', value: 'auto', options: MV_SECTIONS },
       { name: 'ending_direction', label: 'Ending direction', type: 'select', value: 'auto', options: MV_SECTIONS },
-      { name: 'emblem_opening', label: 'Skelly emblem · intro', type: 'select', value: 'off', options: MV_MARK },
-      { name: 'emblem_accents', label: 'Emblem · musical punctuation', type: 'select', value: 'off', options: [['off','Off'],['overlay','Soft overlay'],['insert','Short signature insert']] },
-      { name: 'emblem_ending', label: 'Emblem · outro', type: 'select', value: 'off', options: MV_MARK },
+      { name: 'emblem_opening', label: 'Intro', type: 'select', value: 'off', options: [...MV_MARK,['late_reveal','Delayed musical reveal']] },
+      { name: 'emblem_accents', label: 'Musical punctuation', type: 'select', value: 'off', options: [['off','Off'],['overlay','Soft overlay'],['insert','Short signature insert']] },
+      { name: 'emblem_ending', label: 'Outro', type: 'select', value: 'off', options: MV_MARK },
+      { name: 'emblem_ink', label: 'Artwork color', type: 'select', value: 'white', options: [['white','Monochrome white'],['original','Original Skelly green']] },
+      { name: 'emblem_size', label: 'Emblem size', type: 'select', value: 'medium', options: [['small','Small'],['medium','Medium'],['large','Large']] },
       ASPECT, RES,
       { name: 'title', label: 'Song title (optional)', type: 'text', max: 70 }, { name: 'artist', label: 'Artist (optional)', type: 'text', max: 60 },
       WATERMARK, ENDCARD] },
@@ -404,8 +406,17 @@ function paintTab(tab) {
   }
   const go = el('button', { type: 'button', class: 'primary-btn make-go', id: 'makeGo', text: tab.go, onclick: () => run(tab) });
   if(tab.id==='mv'){
-    const at=tab.fields.findIndex(f=>f.name==='emblem_opening');
-    nodes.splice(at,0,el('div',{class:'mv-emblem-heading wide'},el('img',{src:'/static/skelly-skull.png',alt:'Skelly emblem'}),el('div',{},el('b',{text:'Skelly signature'}),el('small',{text:'Optional intro, musical inserts and closing mark. No repeated strobes.'}))));
+    function group(id,heading,names,icon){
+      const i=nodes.findIndex(n=>n===state.inputs.get(names[0]));
+      const picked=names.map(name=>state.inputs.get(name));
+      const summary=el('summary',{class:'mv-group-summary'},...(icon?[el('img',{src:'/static/skelly-skull.png',alt:'Skelly emblem'})]:[]),el('div',{},el('b',{text:heading}),el('small',{text:icon?'Intro, musical inserts and closing mark':'Timing, camera, grade and song sections'})),el('span',{class:'mv-group-arrow',text:'⌄'}));
+      const block=el('details',{class:'mv-group wide',id},summary,el('div',{class:'mv-group-grid'},...picked));
+      nodes.splice(i,picked.length,block);
+    }
+    group('mvCreative','Creative controls',['intensity','camera','grade','accents','timing','opening_direction','ending_direction'],false);
+    group('mvSignature','Skelly signature',['emblem_opening','emblem_accents','emblem_ending','emblem_ink','emblem_size'],true);
+    // Selecting a preset or reopening a remembered project must not wipe the
+    // independent choices; the form serializer still owns all nested fields.
   }
   $('makeForm').replaceChildren(...nodes, go);
   restore(tab);

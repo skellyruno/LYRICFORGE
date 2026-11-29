@@ -91,12 +91,12 @@ def test_emblem_actual_render(tmp_path):
     ff('-f','lavfi','-i','sine=frequency=220:duration=12:sample_rate=48000',str(song))
     profile=d.resolve('emerald','daylight',35,camera='off',grade='off',accents='off')
     cuts=d.plan(grid(),12,profile)
-    settings=em.config('card','overlay','dissolve')
+    settings=em.config('reveal','overlay','reveal')
     events=em.schedule(grid(),cuts,12,30,settings)
     assert events[0]['at']==0 and events[-1]['at']+events[-1]['frames']==360
     assert all(a['at']+a['frames']<=b['at'] for a,b in zip(events,events[1:]))
     assert em.schedule(grid(),cuts,12,30,em.config())==[]
-    images=em.artwork(Path('static/skelly-skull.png').resolve(),tmp_path,320,180)
+    images=em.artwork(Path('static/skelly-skull.png').resolve(),tmp_path,320,180,settings)
     segments,passes=mv.pick_segments(cuts,[{'path':source,'duration':16.,'activity':[]}])
     out=tmp_path/'emblem.mp4'
     args,graph,_=mv.build_mv_render(song,segments,passes,320,180,30,out,['-c:v','libx264','-threads','2'],duration=12,script_name='mv_graph.txt',direction=profile,emblem_events=events,emblem_images=images)
@@ -109,10 +109,22 @@ def test_emblem_actual_render(tmp_path):
     def frame(t,name):
         p=tmp_path/name;ff('-ss',str(t),'-i',str(out),'-frames:v','1',str(p))
         return np.asarray(Image.open(p).convert('RGB'))
-    first=frame(.5,'first.png');body=frame(2,'body.png')
+    first=frame(.1,'first.png');reveal=frame(.8,'reveal.png');body=frame(2,'body.png')
     assert first[0:20,0:20].mean()<20 and body[0:20,0:20].mean()>40
     assert first[65:115,135:185].std()>5
-    outro=frame(11.4,'outro.png')
-    Image.fromarray(np.concatenate([first,body,outro],axis=1)).save('music-emblem-proof.png')
+    assert reveal[0:20,0:20].mean()>first[0:20,0:20].mean()+10
+    assert abs(float(first[65:115,135:185,0].mean())-float(first[65:115,135:185,1].mean()))<5
+    outro=frame(11.9,'outro.png')
+    assert outro[:20,:20].mean()<20
+    Image.fromarray(np.concatenate([first,reveal,body,outro],axis=1)).save('music-emblem-proof.png')
     import shutil
     shutil.copyfile(out,'music-emblem-proof.mp4')
+
+def test_late_signature_schedule_and_calibrated_strength():
+    import studio_mv_emblem as em
+    a=grid();a['cues']=[{'time':3.4,'strength':.9,'band':'bass'}]
+    cuts=d.plan(a,12,d.resolve('golden'))
+    events=em.schedule(a,cuts,12,30,em.config('late_reveal','insert','card'))
+    assert events[0]['at']==102 and events[0]['mode']=='reveal'
+    assert all(x['at']+x['frames']<=y['at'] for x,y in zip(events,events[1:]))
+    assert all(y['at']-x['at']>=180 for x,y in zip([e for e in events if e['role']=='accent'],[e for e in events if e['role']=='accent'][1:]))

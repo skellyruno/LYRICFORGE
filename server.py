@@ -3286,11 +3286,11 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
                              direction: str = Form("original"), direction_secondary: str = Form("original"),
                              direction_blend: float = Form(0), camera: str = Form("auto"), grade: str = Form("auto"), accents: str = Form("auto"),
                              timing: str = Form("grid"), opening_direction: str = Form("auto"), ending_direction: str = Form("auto"),
-                             emblem_opening: str = Form("off"), emblem_accents: str = Form("off"), emblem_ending: str = Form("off")):
+                             emblem_opening: str = Form("off"), emblem_accents: str = Form("off"), emblem_ending: str = Form("off"), emblem_ink: str = Form("white"), emblem_size: str = Form("medium")):
     try:
         direction_profile=mv_direction.resolve(direction,direction_secondary,direction_blend,camera=camera,grade=grade,accents=accents)
         if timing not in ('grid','adaptive') or opening_direction not in ('auto',*mv_direction.PROFILES) or ending_direction not in ('auto',*mv_direction.PROFILES):raise ValueError('Invalid timing or section direction')
-        emblem=mv_emblem.config(emblem_opening,emblem_accents,emblem_ending)
+        emblem=mv_emblem.config(emblem_opening,emblem_accents,emblem_ending,emblem_ink,emblem_size)
     except ValueError as exc:raise HTTPException(400,str(exc)) from exc
     if Path(song.filename or "").suffix.lower() not in DEMO_AUDIO_EXT:
         raise HTTPException(400, "Upload the song as an audio file (MP3, WAV, M4A...)")
@@ -3347,7 +3347,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         analysis = beat.analyze(samples,duration)
         timing=opts.get("timing","grid")
         emblem=opts.get("emblem") or mv_emblem.config()
-        if timing=="adaptive" or any(v!="off" for v in emblem.values()):
+        if timing=="adaptive" or any(emblem.get(k,"off")!="off" for k in ("opening","punctuation","ending")):
             analysis["cues"]=mv_music.cues(samples)
             analysis["energy_boundaries"]=mv_music.energy_boundaries(analysis)
         del samples
@@ -3370,7 +3370,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         fps = 30
         brand, logo = load_brand(), brand_logo_path()
         emblem_events=mv_emblem.schedule(analysis,cuts,duration,fps,emblem)
-        emblem_images=mv_emblem.artwork(STATIC/"skelly-skull.png",p,W,H) if emblem_events else None
+        emblem_images=mv_emblem.artwork(STATIC/"skelly-skull.png",p,W,H,emblem) if emblem_events else None
         ass_name = None
         if opts["title"] or opts["artist"]:
             viz_lib.write_title_ass(p / "mv_title.ass", brand, W, H, opts["title"], opts["artist"] or brand["name"], duration)
