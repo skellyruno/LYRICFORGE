@@ -63,6 +63,8 @@ def test_browser_region_drag(tmp_path):
             assert proposal.get_attribute('aria-pressed')=='true'
             assert '1.2s checked' in page.locator('#seqTrackPreviewStatus').inner_text()
             assert page.locator('#seqTrackMode').input_value()=='perspective'
+            page.locator('#seqTrackStyle').select_option('scene')
+            assert page.locator('#seqSceneHint').is_visible()
             page.set_viewport_size({'width':860,'height':720})
             page.locator('#seqTracking').screenshot(path='tracked-discovery-compact.png')
             assert page.locator('#seqTracking').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
@@ -77,6 +79,8 @@ def test_browser_region_drag(tmp_path):
             page.locator('#seqPut').click()
             page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 1')")
             assert 'SKELL MOTION' in page.locator('#seqTracks').inner_text()
+            saved=page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()
+            assert saved['state']['layers'][0]['style']=='scene'
             page.locator('#seqTracks').screenshot(path='tracked-timeline-lane.png')
             page.locator('#seqUndo').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 2')")
             assert 'SKELL MOTION' not in page.locator('#seqTracks').inner_text()

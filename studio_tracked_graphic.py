@@ -2,7 +2,7 @@
 import math
 from pathlib import Path
 
-STYLES = {'outline', 'target', 'title', 'decal'}
+STYLES = {'outline', 'target', 'title', 'decal', 'scene'}
 ASPECTS = {'landscape': (16,9), 'portrait': (9,16), 'square': (1,1)}
 
 
@@ -48,7 +48,7 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
     c=config(layer); a,b=ASPECTS[c['aspect']]
     if width*b!=height*a: raise ValueError('Match the export aspect to the tracked rectangle')
     if max(width,height)>1920: raise ValueError('Tracked graphics support up to 1080p output')
-    n=layer['length']; result=track(base,layer['at']/30,n/30,c['region'],mode=c['mode'],cancel=cancel)
+    n=layer['length']; result=track(base,layer['at']/30,n/30,c['region'],mode=c['mode'],recover=c['style']=='scene',cancel=cancel)
     if abs(result['fps']-30)>1e-5 or len(result['frames'])!=n or result['source_first_frame']!=layer['at']:
         raise RuntimeError('Tracking clock does not match sequence frames')
     x,y,w,h=c['region']; x0,y0,x1,y1=round(x*width),round(y*height),min(width-1,round((x+w)*width)),min(height-1,round((y+h)*height))
@@ -60,13 +60,13 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
         cv2.line(canvas,(cx,cy-radius//3),(cx,cy+radius//3),color,line,cv2.LINE_AA)
     elif c['style']=='outline':
         cv2.rectangle(canvas,(x0,y0),(x1,y1),color,line,cv2.LINE_AA)
-    if c['style']=='decal':
+    if c['style'] in ('decal','scene'):
         label=c['text'] or 'SKELL';available=max(1,x1-x0-12)
         font=min(font,max(.18,available/max(1,cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,1,1)[0][0])))
         (tw,th),bl=cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,font,1)
         if tw+8>x1-x0 or th+bl+8>y1-y0:raise ValueError('Decal label does not fit the selected surface')
         cx=(x0+x1-tw)//2;cy=(y0+y1+th)//2
-        cv2.rectangle(canvas,(x0,y0),(x1,y1),(25,25,25,110),-1)
+        cv2.rectangle(canvas,(x0,y0),(x1,y1),(25,25,25,110 if c['style']=='decal' else 38),-1)
         cv2.putText(canvas,label,(cx,cy),cv2.FONT_HERSHEY_SIMPLEX,font,(245,245,245,220),1,cv2.LINE_AA)
     elif c['text'] or c['style']=='title':
         label=c['text'] or 'TRACKED'; (tw,th),bl=cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,font,line)
@@ -79,15 +79,32 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
     # Keep temporary alpha frames bounded; fail cleanly if storage is exhausted.
     if shutil.disk_usage(folder).free<64*1024*1024:raise RuntimeError('Insufficient space for tracked graphics')
     scale=np.diag([width,height,1.]); inverse=np.diag([1/width,1/height,1.])
-    for i,row in enumerate(result['frames']):
-        cancel(); m=np.array(row['matrix'],dtype=float)
-        if m.shape==(2,3):m=np.vstack([m,[0,0,1]])
-        if m.shape!=(3,3) or not np.isfinite(m).all():raise RuntimeError('Invalid track transform')
-        px=scale@m@inverse
-        warped=cv2.warpPerspective(canvas,px,(width,height),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT,borderValue=(0,0,0,0))
-        if i%30==0 and shutil.disk_usage(folder).free<64*1024*1024:raise RuntimeError('Insufficient space for tracked graphics')
-        if not cv2.imwrite(str(folder/f'{i:04d}.png'),warped,[cv2.IMWRITE_PNG_COMPRESSION,1]):raise RuntimeError('Could not write tracked graphic frame')
-    return {'frames':n,'min_confidence':min(r['confidence'] for r in result['frames']),'max_error_px':max(r['error_px'] for r in result['frames']),'mode':c['mode']}
+    cap=None;reference=None;occluded=0
+    try:
+        if c['style']=='scene':
+            from studio_scene_composite import composite
+            cap=cv2.VideoCapture(str(base));cap.set(cv2.CAP_PROP_POS_FRAMES,layer['at'])
+        for i,row in enumerate(result['frames']):
+            cancel(); m=np.array(row['matrix'],dtype=float)
+            if m.shape==(2,3):m=np.vstack([m,[0,0,1]])
+            if m.shape!=(3,3) or not np.isfinite(m).all():raise RuntimeError('Invalid track transform')
+            px=scale@m@inverse
+            if cap is not None:
+                ok,current=cap.read()
+                if not ok or current.shape[:2]!=(height,width):raise RuntimeError('Scene compositing clock or dimensions changed')
+                if reference is None:reference=current.copy()
+                if not row.get('visible',True):warped=np.zeros_like(canvas)
+                else:
+                    warped,pixels=composite(reference,current,canvas,px);occluded+=pixels
+            else:
+                warped=cv2.warpPerspective(canvas,px,(width,height),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT,borderValue=(0,0,0,0))
+            if i%30==0 and shutil.disk_usage(folder).free<64*1024*1024:raise RuntimeError('Insufficient space for tracked graphics')
+            if not cv2.imwrite(str(folder/f'{i:04d}.png'),warped,[cv2.IMWRITE_PNG_COMPRESSION,1]):raise RuntimeError('Could not write tracked graphic frame')
+    finally:
+        if cap is not None:cap.release()
+    visible=[r for r in result['frames'] if r.get('visible',True)]
+    return {'frames':n,'min_confidence':min(r['confidence'] for r in visible),'max_error_px':max(r['error_px'] for r in visible),'mode':c['mode'],'hidden_frames':result['hidden_frames'],'reacquisitions':result['reacquisitions'],'occluded_graphic_pixels':occluded}
+
 
 
 def preview_source(state, at):
