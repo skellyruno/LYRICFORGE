@@ -88,6 +88,7 @@ def build_mv_render(song: Path, segments: list[dict], passes: list[dict], out_w:
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostats", "-nostdin", "-progress", "pipe:1", "-y", "-i", str(song)]
     parts: list[str] = []
     index_of: dict[tuple, int] = {}
+    preserve_frame=any(s.get('performance') for s in segments)
     per_pass = {p["key"]: [i for i, s in enumerate(segments) if s["pass"] == p["key"]] for p in passes}
     for n, p in enumerate(passes, start=1):
         ss = max(0.0, p["first"] - .3)
@@ -97,6 +98,8 @@ def build_mv_render(song: Path, segments: list[dict], passes: list[dict], out_w:
         outs = "".join(f"[r{n}_{j}]" for j in range(len(users)))
         base = (f"[{n}:v]fps={fps},scale={out_w}:{out_h}:force_original_aspect_ratio=increase:flags=bicubic,crop={out_w}:{out_h},"
                 f"setsar=1,format=yuv420p")
+        if preserve_frame:
+            base=(f"[{n}:v]fps={fps},scale={out_w}:{out_h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bicubic,pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p")
         parts.append(base + (f",split={len(users)}{outs}" if len(users) > 1 else f"[r{n}_0]"))
     seen: dict[tuple, int] = {}
     labels = []
@@ -113,12 +116,19 @@ def build_mv_render(song: Path, segments: list[dict], passes: list[dict], out_w:
         use_legacy=legacy and not seg.get('direction_settings')
         if use_legacy:zoom = 1.14 if seg["strong"] else (1.06 if rng.random() < .35 else 1.0)
         else:zoom=1+local['zoom'] if seg['strong'] else (1+local['secondary_zoom'] if rng.random()<local['punch'] else 1.0)
+        treatment=seg.get('performance')
+        if treatment:zoom=1.0
         if zoom > 1.0:
             fx, fy = rng.random(), rng.random()
             chain.append(f"scale=iw*{zoom}:ih*{zoom},crop={out_w}:{out_h}:(iw-{out_w})*{fx:.2f}:(ih-{out_h})*{fy:.2f}")
         chain.append("setsar=1")  # zooming nudges the pixel aspect ratio and concat refuses mismatches
         if not use_legacy:chain.extend(directions.filters(local))
-        if seg["flash"]:
+        if treatment=='wide' and direction['camera']!='off':
+            iw=max(2,round(out_w*.88/2)*2);ih=max(2,round(out_h*.88/2)*2)
+            chain.extend([f'scale={iw}:{ih}',f'pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:color=black','setsar=1'])
+        elif treatment=='echo' and direction['accents']!='off':
+            chain.append("tmix=frames=3:weights='3 2 1'")
+        if seg["flash"] and treatment not in ('wide','hold'):
             if use_legacy:chain.append("fade=t=in:st=0:d=0.09:color=white")
             elif local["accent"]>0:
                 chain.append(f"eq=brightness='{local['accent']:.6f}*max(0,1-t/0.12)':eval=frame")

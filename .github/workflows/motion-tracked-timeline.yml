@@ -72,6 +72,7 @@ jobs:
             music-emblem-compact.png
             music-emblem-proof.png
             music-emblem-proof.mp4
+            performance-direction-proof.jpg
             scene-stress-frame.jpg
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
@@ -89,6 +90,7 @@ jobs:
             studio_planar_track.py
             studio_scene_composite.py
             studio_mv.py
+            studio_mv_performance.py
             studio_mv_direction.py
             studio_mv_music.py
             studio_mv_emblem.py

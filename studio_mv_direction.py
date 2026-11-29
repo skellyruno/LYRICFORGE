@@ -8,6 +8,9 @@ PROFILES={
  'clean':dict(label='Clean Performance',pace=2.5,zoom=.035,secondary_zoom=.015,punch=.12,contrast=1.02,brightness=0.,saturation=1.,red=0.,blue=0.,accent=0.),
  'emerald':dict(label='Emerald Grunge',pace=.92,zoom=.12,secondary_zoom=.05,punch=.45,contrast=1.17,brightness=-.025,saturation=.86,red=-.035,blue=-.045,accent=.045),
  'daylight':dict(label='Daylight Narrative',pace=3.2,zoom=.025,secondary_zoom=.012,punch=.08,contrast=1.035,brightness=.012,saturation=1.02,red=.012,blue=-.008,accent=0.),
+ 'signature':dict(label='Skelly Signature',pace=1.25,zoom=.06,secondary_zoom=.02,punch=.20,contrast=1.09,brightness=.008,saturation=.84,red=-.025,blue=-.035,accent=.04),
+ 'monochrome':dict(label='Monochrome Street',pace=1.05,zoom=.08,secondary_zoom=.025,punch=.24,contrast=1.16,brightness=0.,saturation=0.,red=0.,blue=0.,accent=.025),
+ 'ritual':dict(label='Ritual Cinema',pace=2.6,zoom=.025,secondary_zoom=.008,punch=.08,contrast=1.06,brightness=-.018,saturation=.78,red=.012,blue=-.012,accent=0.),
  'kinetic':dict(label='Kinetic Performance',pace=.55,zoom=.20,secondary_zoom=.10,punch=.65,contrast=1.08,brightness=0.,saturation=1.06,red=0.,blue=0.,accent=.06),
 }
 AXES={'camera':('zoom','secondary_zoom','punch'),'grade':('contrast','brightness','saturation','red','blue'),'accents':('accent',)}

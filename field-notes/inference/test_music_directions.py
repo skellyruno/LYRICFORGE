@@ -157,3 +157,53 @@ def test_independent_emblem_palette(tmp_path):
         path=em.artwork(Path('static/skelly-skull.png'),tmp_path,320,180,em.config(ink=ink))['reveal']
         im=np.array(Image.open(path));assert np.any(im[:,:,3]>0)
     with pytest.raises(ValueError):em.config(ink='unsupported')
+
+def test_performance_source_clock_and_decisions():
+    import studio_mv_performance as p
+    cuts=[dict(start=0.,end=1.,strong=True),dict(start=1.,end=2.,strong=True)]
+    src=dict(path='clip.mp4',duration=3.,motion=[dict(time=x,valid=True,area=.05,span=.2) for x in (.25,.5,.75)]+[dict(time=x,valid=True,area=.13,span=.5) for x in (1.25,1.5,1.75)])
+    segments,passes=p.synchronized_segments(cuts,src)
+    assert [s['start'] for s in segments]==[0.,1.] and len(passes)==1
+    assert p.annotate(segments,[src],cuts)==dict(wide=1,echo=1,hold=0)
+    assert p.decision([],0,1,accent=True)=='hold'
+    assert p.decision(src['motion'],0,1,accent=False)=='hold'
+    with pytest.raises(ValueError):p.synchronized_segments(cuts,dict(src,duration=1.))
+    with pytest.raises(ValueError):p.synchronized_segments([cuts[0],dict(start=1.2,end=2)],src)
+
+def test_custom_emblem_upload_and_rotation(tmp_path):
+    import studio_mv_emblem as em
+    from PIL import Image
+    import numpy as np
+    marks=[]
+    for i in range(2):
+        a=Image.new('RGBA',(32,32));a.paste((20+i*200,150,40,255),(4,4,24+i*4,24))
+        src=tmp_path/f'raw{i}.png';a.save(src);dest=tmp_path/f'mark{i}.png';em.sanitize_upload(src,dest);marks.append(dest)
+    settings=em.config('card','off','card',ink='custom',hex_color='#663399')
+    images=em.artwork(marks,tmp_path,320,180,settings);events=em.schedule(grid(),[],12,30,settings)
+    for i,event in enumerate(events):event['asset']=i
+    args=[];parts=[];em.graph(args,parts,'base',events,images,30,1)
+    assert str(images['0:card']) in args and str(images['1:card']) in args
+    mark=np.array(Image.open(images['0:reveal']));assert np.all(mark[mark[:,:,3]==255,:3]==[102,51,153])
+    opaque=tmp_path/'opaque.png';Image.new('RGB',(32,32)).save(opaque)
+    with pytest.raises(ValueError):em.sanitize_upload(opaque,tmp_path/'bad.png')
+    with pytest.raises(ValueError):em.config(ink='custom',hex_color='invalid')
+
+def test_real_performance_render(tmp_path):
+    import studio_mv_performance as p
+    def ff(*a):subprocess.run(['ffmpeg','-v','error','-y',*a],check=True)
+    source=tmp_path/'clip.mp4';song=tmp_path/'song.wav'
+    ff('-f','lavfi','-i','testsrc2=s=320x180:r=30:d=12','-c:v','libx264','-threads','2',str(source))
+    ff('-f','lavfi','-i','sine=frequency=220:duration=12:sample_rate=48000',str(song))
+    profile=d.resolve('signature')
+    cuts=[dict(start=0.,end=4.,strong=True),dict(start=4.,end=8.,strong=True),dict(start=8.,end=12.,strong=False)]
+    segments,passes=p.synchronized_segments(cuts,dict(path=source,duration=12))
+    for row,kind in zip(segments,['wide','echo','hold']):row['performance']=kind
+    out=tmp_path/'performance.mp4'
+    args,graph,_=mv.build_mv_render(song,segments,passes,320,180,30,out,['-c:v','libx264','-threads','2'],duration=12,direction=profile)
+    assert 'tmix=frames=3' in graph and 'pad=320:180' in graph and 'force_original_aspect_ratio=decrease' in graph
+    (tmp_path/'mv_graph.txt').write_text(graph)
+    r=subprocess.run(args,cwd=tmp_path,capture_output=True,text=True,timeout=90)
+    assert r.returncode==0,r.stderr[-2000:]
+    probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(out)]))
+    assert int(next(s for s in probe['streams'] if s['codec_type']=='video')['nb_frames'])==360
+    ff('-ss','2','-i',str(out),'-frames:v','1','performance-direction-proof.jpg')

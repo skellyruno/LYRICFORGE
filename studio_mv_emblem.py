@@ -7,13 +7,17 @@ import math
 
 MODES={'off','card','dissolve','reveal'}
 OPENINGS=MODES|{'late_reveal'}
-INKS={'white','original','green','red','gold','alternate'}
+INKS={'white','original','green','red','gold','alternate','custom'}
 SOLID_INKS={'white':(235,235,235),'green':(103,189,68),'red':(217,64,67),'gold':(214,177,94)}
 ACCENTS={'off','overlay','insert'}
 
-def config(opening='off',punctuation='off',ending='off',ink='white',size='medium'):
+def config(opening='off',punctuation='off',ending='off',ink='white',size='medium',*,hex_color=''):
     if opening not in OPENINGS or ending not in MODES or punctuation not in ACCENTS or ink not in INKS or size not in ('small','medium','large'):raise ValueError('Invalid emblem treatment')
-    return {'opening':opening,'punctuation':punctuation,'ending':ending,'ink':ink,'size':size}
+    import re
+    if ink=='custom' and not re.fullmatch(r'#[0-9a-fA-F]{6}',hex_color):raise ValueError('Custom emblem color must be #RRGGBB')
+    result={'opening':opening,'punctuation':punctuation,'ending':ending,'ink':ink,'size':size}
+    if ink=='custom':result['hex_color']=hex_color
+    return result
 
 def schedule(analysis,cuts,duration,fps,settings):
     total=round(duration*fps)
@@ -48,6 +52,16 @@ def schedule(analysis,cuts,duration,fps,settings):
 
 def artwork(source,folder,width,height,settings=None):
     settings=settings or config()
+    if isinstance(source,(list,tuple)):
+        if not 1<=len(source)<=4:raise ValueError('Choose one to four emblems')
+        result={}
+        for i,mark in enumerate(source):
+            inks=('original','white') if settings['ink']=='alternate' else (settings['ink'],)
+            for ink in inks:
+                images=_artwork(mark,folder,width,height,dict(settings,ink=ink),prefix=f'asset{i}-{ink}-')
+                result.update({f'{i}:'+ (f'{ink}:' if settings['ink']=='alternate' else '')+key:value for key,value in images.items()})
+        result['black']=next(value for key,value in result.items() if key.endswith(':black'))
+        return result
     if settings.get('ink')=='alternate':
         result={}
         for ink in ('original','white'):
@@ -67,8 +81,9 @@ def _artwork(source,folder,width,height,settings,prefix=''):
     mark=mark.crop(bbox)
     edge=max(16,round(min(width,height)*{'small':.18,'medium':.27,'large':.38}[settings.get('size','medium')]));mark.thumbnail((edge,edge),Image.Resampling.LANCZOS)
     ink=settings.get('ink','white')
-    if ink in SOLID_INKS:
-        alpha=mark.getchannel('A');mark=Image.new('RGBA',mark.size,(*SOLID_INKS[ink],0));mark.putalpha(alpha)
+    if ink in SOLID_INKS or ink=='custom':
+        rgb=tuple(bytes.fromhex(settings['hex_color'][1:])) if ink=='custom' else SOLID_INKS[ink]
+        alpha=mark.getchannel('A');mark=Image.new('RGBA',mark.size,(*rgb,0));mark.putalpha(alpha)
     # Preserve the authored logo pixels; do not copy the reference emblem or
     # replace the artwork with a generated glyph.
     pos=((width-mark.width)//2,(height-mark.height)//2)
@@ -83,11 +98,12 @@ def graph(args,parts,video,events,images,fps,first_input):
     if not events:return video
     if len(events)>10:raise ValueError('Too many emblem events')
     index=first_input
-    event_ink=None
+    event_ink=None;event_asset=None
     def overlay(video,key,at,n,fade_in=0,fade_out=0):
         nonlocal index
         label=f'em{index}';out=f'emv{index}'
         asset_key=f'{event_ink}:{key}' if event_ink and key!='black' else key
+        if event_asset is not None and key!='black':asset_key=f'{event_asset}:{asset_key}'
         args.extend(['-loop','1','-framerate',str(fps),'-i',str(images[asset_key])])
         chain=f'[{index}:v]format=rgba,trim=end_frame={n},setpts=PTS-STARTPTS'
         if fade_in:chain+=f',fade=t=in:s=0:n={fade_in}:alpha=1'
@@ -97,7 +113,7 @@ def graph(args,parts,video,events,images,fps,first_input):
         index+=1
         return out
     for e in events:
-        event_ink=e.get('ink')
+        event_ink=e.get('ink');event_asset=e.get('asset')
         n,at,mode=e['frames'],e['at'],e['mode']
         fade=max(1,min(round(.18*fps),n//3))
         if mode=='reveal':
@@ -112,3 +128,16 @@ def graph(args,parts,video,events,images,fps,first_input):
         elif mode in ('overlay','dissolve'):video=overlay(video,'overlay',at,n,fade_in=fade,fade_out=fade)
         else:video=overlay(video,mode,at,n)
     return video
+
+def sanitize_upload(source,destination):
+    """Decode/re-encode untrusted PNG with a bounded pixel count and alpha."""
+    try:
+        with Image.open(source) as im:
+            if im.format!='PNG' or getattr(im,'n_frames',1)!=1 or min(im.size)<8 or max(im.size)>2048 or im.width*im.height>4_194_304:
+                raise ValueError('Use a single transparent PNG, 8–2048 pixels per side')
+            mark=im.convert('RGBA')
+            alpha=mark.getchannel('A')
+            lo,hi=alpha.getextrema()
+            if lo==255 or hi==0:raise ValueError('Emblem must have a transparent background and visible artwork')
+            mark.save(destination,format='PNG')
+    except Image.DecompressionBombError as exc:raise ValueError('Emblem dimensions exceed the limit') from exc
