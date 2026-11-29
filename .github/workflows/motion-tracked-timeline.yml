@@ -110,11 +110,29 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - shell: pwsh
+      - uses: actions/cache@v4
+        with:
+          path: .ci-cache/ffmpeg-9.0.2.zip
+          key: ffmpeg-win-9.0.2-60f467265b1e
+      - name: Use existing project pinned FFmpeg archive
+        shell: pwsh
         run: |
-          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg --no-progress -y }
-          ffmpeg -version
-          ffprobe -version
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $PWD '.ci-cache/ffmpeg-9.0.2.zip'
+          $sha = '60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba'
+          if (!(Test-Path $archive)) {
+            New-Item -ItemType Directory -Force (Split-Path $archive) | Out-Null
+            Invoke-WebRequest 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip' -OutFile $archive
+          }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha) { throw 'FFmpeg SHA256 mismatch' }
+          $extract = Join-Path $env:RUNNER_TEMP 'ffmpeg-v10'
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $exe = Get-ChildItem -Path $extract -Recurse -Filter ffmpeg.exe -File | Select-Object -First 1
+          $probe = Get-ChildItem -Path $extract -Recurse -Filter ffprobe.exe -File | Select-Object -First 1
+          if (!$exe -or !$probe) { throw 'Verified archive missing executables' }
+          $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $exe.FullName -version
+          & $probe.FullName -version
       - run: python -m pip install numpy opencv-python-headless pytest Pillow psutil
       - run: python -m pytest -q field-notes/inference/test_music_directions.py -k "native_1080p_clock_and_copy or performance_source_clock_and_decisions or custom_emblem_upload_and_rotation or lowlight_and_coalesce"
       - uses: actions/upload-artifact@v4

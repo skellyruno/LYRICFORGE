@@ -225,7 +225,7 @@ def test_native_1080p_clock_and_copy(tmp_path):
     def ff(*a):subprocess.run(['ffmpeg','-v','error','-y',*a],check=True)
     clip=tmp_path/'clip.mp4';song=tmp_path/'song.m4a';out=tmp_path/'out.mp4'
     ff('-f','lavfi','-i','testsrc2=s=1920x1080:r=30:d=3','-c:v','libx264','-preset','ultrafast','-threads','2',str(clip))
-    ff('-f','lavfi','-i','sine=f=440:d=3:s=48000','-c:a','aac',str(song))
+    ff('-f','lavfi','-i','sine=f=440:d=3:sample_rate=48000','-c:a','aac',str(song))
     assert mv.validate_audio_copy(song)=='aac'
     cuts=[dict(start=0.,end=19/30),dict(start=19/30,end=57/30),dict(start=57/30,end=3.)]
     segs,passes=p.synchronized_segments(cuts,dict(path=clip,duration=3.))
