@@ -1,0 +1,73 @@
+"""Exercise the existing Clip Studio page against a real project-scoped sequence API."""
+import base64, socket, subprocess, threading, time
+from pathlib import Path
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from fastapi.testclient import TestClient
+from playwright.sync_api import sync_playwright
+import uvicorn
+import studio_sequence_api as api
+from test_tracked_graphic import footage
+
+
+def make_app(tmp_path):
+    raw=tmp_path/'source.mp4';footage(raw)
+    project={'kind':'clip_source','status':'ready','source_file':'source.mp4','title':'Tracking QA','clip_suggestions':[]}
+    class Inline:
+        def submit(self, f):f()
+    app=FastAPI()
+    app.include_router(api.build_router(project_dir=lambda pid:tmp_path,read_project=lambda pid:project,broll_library=lambda:[],brand_asset=lambda k:None,probe_media=lambda p:{'has_video':True,'has_audio':False,'duration':2.},register_job=lambda *a:'a'*32,executor=Inline(),jobs={'a'*32:{}},job_lock=threading.Lock(),fail_job=lambda *a:None,check_cancel=lambda j:None,sanitize_settings=lambda a:{}))
+    @app.get('/api/projects/test')
+    def info():return project
+    @app.get('/api/clips/capabilities')
+    def caps():return {}
+    app.mount('/static',StaticFiles(directory='static'),name='static')
+    return app
+
+
+def test_preview_endpoint(tmp_path):
+    app=make_app(tmp_path);client=TestClient(app);url='/api/projects/test/sequence'
+    assert client.get(url).status_code==200
+    good=client.post(url+'/tracking-frame',json={'revision':0,'at':6,'format':'720p'})
+    assert good.status_code==200 and base64.b64decode(good.json()['image']).startswith(b'\xff\xd8')
+    assert client.post(url+'/tracking-frame',json={'revision':0,'at':60}).status_code==422
+    assert client.post(url+'/tracking-frame',json={'revision':1,'at':6}).status_code==409
+    assert client.post(url+'/tracking-frame',json={'revision':0,'at':6,'format':'../file'}).status_code==422
+
+
+def test_browser_region_drag(tmp_path):
+    app=make_app(tmp_path);sock=socket.socket();sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    server=uvicorn.Server(uvicorn.Config(app,log_level='warning'));thread=threading.Thread(target=lambda:server.run(sockets=[sock]),daemon=True);thread.start()
+    try:
+        deadline=time.monotonic()+10
+        while not server.started and time.monotonic()<deadline:time.sleep(.05)
+        assert server.started
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True)
+            page=browser.new_page(viewport={'width':1280,'height':900})
+            page.goto(f'http://127.0.0.1:{port}/static/index.html?desktop=1',wait_until='domcontentloaded')
+            page.wait_for_function('typeof window.SkellyClips?.open === "function"')
+            page.evaluate("window.SkellyClips.open('test')")
+            page.locator('#clipReadyStep').wait_for(state='visible')
+            page.locator('#sequencePanel > summary').click()
+            page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 0')")
+            page.locator('#seqKind').select_option('tracked')
+            page.locator('#seqAt').fill('0.2');page.locator('#seqLength').fill('1.2')
+            page.locator('#seqTrackText').fill('SKELL MOTION')
+            page.locator('#seqTrackPreview').click()
+            frame=page.locator('#seqTrackFrame');frame.wait_for(state='visible')
+            frame.scroll_into_view_if_needed();r=frame.bounding_box();assert r and r['width']>100
+            page.mouse.move(r['x']+.16*r['width'],r['y']+.20*r['height']);page.mouse.down()
+            page.mouse.move(r['x']+.74*r['width'],r['y']+.76*r['height'],steps=8);page.mouse.up()
+            assert .55<float(page.locator('#seqTrackW').input_value())<.61
+            assert .53<float(page.locator('#seqTrackH').input_value())<.59
+            page.locator('#seqTracking').screenshot(path='tracked-region-editor.png')
+            page.locator('#seqPut').click()
+            page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 1')")
+            assert 'SKELL MOTION' in page.locator('#seqTracks').inner_text()
+            page.locator('#seqTracks').screenshot(path='tracked-timeline-lane.png')
+            page.locator('#seqUndo').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 2')")
+            assert 'SKELL MOTION' not in page.locator('#seqTracks').inner_text()
+            browser.close()
+    finally:
+        server.should_exit=True;thread.join(timeout=5);sock.close()
