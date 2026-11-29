@@ -38,6 +38,7 @@ import studio_proof as proof
 import studio_edit as edit
 import studio_beat as beat
 import studio_mv as mv_lib
+import studio_mv_direction as mv_direction
 import studio_3d as scene3d
 import studio_motion as motion_lib
 import studio_tools as tools_lib
@@ -3279,7 +3280,11 @@ MV_TOTAL_LIMIT = 1024 * 1024 * 1024
 async def create_music_video(song: UploadFile = File(...), footage: list[UploadFile] = File(..., alias="clips"),
                              intensity: str = Form("medium"), aspect: str = Form("landscape"),
                              resolution: str = Form("1080p"), title: str = Form(""), artist: str = Form(""),
-                             watermark: bool = Form(True), endcard: bool = Form(False)):
+                             watermark: bool = Form(True), endcard: bool = Form(False),
+                             direction: str = Form("original"), direction_secondary: str = Form("original"),
+                             direction_blend: float = Form(0), camera: str = Form("auto"), grade: str = Form("auto"), accents: str = Form("auto")):
+    try:direction_profile=mv_direction.resolve(direction,direction_secondary,direction_blend,camera=camera,grade=grade,accents=accents)
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
     if Path(song.filename or "").suffix.lower() not in DEMO_AUDIO_EXT:
         raise HTTPException(400, "Upload the song as an audio file (MP3, WAV, M4A...)")
     if not 1 <= len(footage) <= MV_MAX_CLIPS:
@@ -3311,7 +3316,7 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
             files[f"clip{n}"] = dest
         opts = {**demo_options({"aspect": aspect, "resolution": resolution, "title": title, "watermark": watermark,
                                 "endcard": endcard}),
-                "intensity": intensity if intensity in beat.INTENSITY else "medium", "artist": edit._clip_text(artist, 60)}
+                "intensity": intensity if intensity in (*beat.INTENSITY,"auto") else "medium", "artist": edit._clip_text(artist, 60), "direction":direction_profile}
         project_id = demo_project("mv", opts["title"] or "Music video", files, {"options": opts})
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -3334,7 +3339,8 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         analysis = beat.analyze(sa.decode_mono(song, rate=beat.RATE, length=duration), duration)
         check_cancel(job_id)
         confidence = analysis.get("confidence", 1.0)
-        cuts = beat.plan_cuts(analysis, duration, opts["intensity"])
+        direction_profile=opts.get("direction") or mv_direction.resolve()
+        cuts = mv_direction.plan(analysis,duration,direction_profile,opts["intensity"])
         if not cuts:
             raise RuntimeError("Could not find a steady beat in that song. Beat-cut videos need a clear, regular tempo.")
         sources = []
@@ -3362,7 +3368,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         def build(codec: str, target: Path, script: str):
             return mv_lib.build_mv_render(song, segments, passes, W, H, fps, target,
                                           perf.encode_args(codec, settings["renderSpeed"], W, H, profile["threads"]),
-                                          duration=duration, ass_name=ass_name, script_name=script)
+                                          duration=duration, ass_name=ass_name, script_name=script,direction=direction_profile)
         seconds = encode_graph(child, settings, p, build, temporary)
         temporary.replace(p / "music_video_raw.mp4")
         finish_child(child)
@@ -3373,7 +3379,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                                 elapsed_seconds=round(time.monotonic() - started, 2),
                                 outputs={"video": file_url(project_id, "music_video.mp4"), "seconds": round(seconds, 1),
                                          "bpm": analysis["bpm"], "cuts": len(segments), "clips": len(footage),
-                                         "intensity": opts["intensity"], "confidence": confidence,
+                                         "intensity": opts["intensity"], "direction":direction_profile,"confidence": confidence,
                                          "warning": None if confidence >= beat.LOW_CONFIDENCE else
                                          "This song has no clear, steady beat, so the cuts follow a best-guess grid and may feel arbitrary. "
                                          "Music videos work best with a regular tempo."})

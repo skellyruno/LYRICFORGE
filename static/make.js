@@ -16,13 +16,21 @@ const AUDIO_ACCEPT = 'audio/*,video/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus,.mp4,
 const IMG_ACCEPT = 'image/png,image/jpeg,.png,.jpg,.jpeg';
 const VIDEO_ACCEPT = 'video/*,.mp4,.mov,.mkv,.webm,.m4v';
 
+const MV_DIRECTIONS = [['original','Original'],['golden','Golden Hour Cinema'],['noir','Underground Noir'],['clean','Clean Performance'],['kinetic','Kinetic Performance']];
+const MV_OVERRIDES = [['auto','Follow blended direction'],['off','Off'],...MV_DIRECTIONS];
 const TABS = [
   { id: 'mv', title: 'Music video', endpoint: '/api/music-video', go: 'Make the music video',
-    blurb: 'Pick a song and some footage. Every cut lands on the beat, faster in loud sections, with a flash at each drop. Works best with a steady tempo.',
+    blurb: 'Mix two visual directions, then override camera, color and beat accents independently. Edits follow a steady beat grid; scene-aware depth effects remain in development.',
     fields: [
       { name: 'song', label: 'Song', type: 'file', accept: AUDIO_ACCEPT, required: true, wide: true },
       { name: 'clips', label: 'Footage (1 to 12 video clips)', type: 'file', accept: VIDEO_ACCEPT, multiple: true, required: true, wide: true },
-      { name: 'intensity', label: 'Cut speed', type: 'select', value: 'medium', options: [['calm', 'Calm (every 4 to 8 beats)'], ['medium', 'Medium'], ['hype', 'Hype (every 1 to 2 beats)']] },
+      { name: 'direction', label: 'Primary direction', type: 'select', value: 'original', options: MV_DIRECTIONS },
+      { name: 'direction_secondary', label: 'Blend with', type: 'select', value: 'original', options: MV_DIRECTIONS },
+      { name: 'direction_blend', label: 'Secondary direction (%)', type: 'number', min: 0, max: 100, value: 0, hint: '0 = primary only · 50 = equal blend · 100 = secondary only' },
+      { name: 'intensity', label: 'Cut speed', type: 'select', value: 'auto', options: [['auto','Follow blended direction'],['calm', 'Calm (every 4 to 8 beats)'], ['medium', 'Medium'], ['hype', 'Hype (every 1 to 2 beats)']] },
+      { name: 'camera', label: 'Camera punch-ins', type: 'select', value: 'auto', options: MV_OVERRIDES },
+      { name: 'grade', label: 'Color grade', type: 'select', value: 'auto', options: MV_OVERRIDES },
+      { name: 'accents', label: 'Beat accents', type: 'select', value: 'auto', options: MV_OVERRIDES },
       ASPECT, RES,
       { name: 'title', label: 'Song title (optional)', type: 'text', max: 70 }, { name: 'artist', label: 'Artist (optional)', type: 'text', max: 60 },
       WATERMARK, ENDCARD] },
@@ -391,6 +399,7 @@ function infoLine(out) {
   const bits = [];
   if (out.bpm) bits.push(Math.round(out.bpm) + ' BPM' + (out.confidence !== undefined ? ' (' + Math.round(out.confidence * 100) + '% sure)' : ''));
   if (out.cuts) bits.push(out.cuts + ' cuts from ' + out.clips + ' clip' + (out.clips === 1 ? '' : 's'));
+  if (out.direction){const label=k=>MV_DIRECTIONS.find(x=>x[0]===k)?.[1]||k;bits.push(label(out.direction.primary)+(out.direction.blend?' + '+label(out.direction.secondary)+' ('+out.direction.blend+'%)':''));}
   if (out.seconds && !out.scenes) bits.push(Math.round(out.seconds) + ' s');
   if (out.matched) bits.push('loudness matched (' + out.gain_db + ' dB on the second file)');
   return bits.join(' · ');
