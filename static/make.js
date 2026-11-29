@@ -35,15 +35,17 @@ const TABS = [
       { name: 'accents', label: 'Beat accents', type: 'select', value: 'auto', options: MV_OVERRIDES },
       { name: 'timing', label: 'Music timing', type: 'select', value: 'grid', options: [['grid','Beat grid'],['adaptive','Adaptive attack cues (beta)']] },
       { name: 'performance_mode', label: 'Performance framing', type: 'select', value: 'off', options: [['off','Follow direction'],['motion','Protect motion / wide framing']] },
+      { name: 'lowlight', label: 'Low-light recovery', type: 'select', value: 'follow', options: [['follow','Follow direction'],['off','Preserve original darkness'],['auto','Recover dark footage']] },
       { name: 'source_clock', label: 'Source timing', type: 'select', value: 'montage', options: [['montage','Automatic montage'],['synchronized','One aligned performance — keep timing']] },
       { name: 'opening_direction', label: 'Opening direction', type: 'select', value: 'auto', options: MV_SECTIONS },
       { name: 'ending_direction', label: 'Ending direction', type: 'select', value: 'auto', options: MV_SECTIONS },
+      { name: 'audio_copy', label: 'Copy original audio (AAC / ALAC / MP3)', type: 'check', value: false, hint: 'Preserves encoded soundtrack; no extra end card.' },
       { name: 'emblem_opening', label: 'Intro', type: 'select', value: 'off', options: [...MV_MARK,['late_reveal','Delayed musical reveal']] },
       { name: 'emblem_accents', label: 'Musical punctuation', type: 'select', value: 'off', options: [['off','Off'],['overlay','Soft overlay'],['insert','Short signature insert']] },
       { name: 'emblem_ending', label: 'Outro', type: 'select', value: 'off', options: MV_MARK },
       { name: 'emblem_ink', label: 'Artwork color', type: 'select', value: 'white', options: [['white','Monochrome white'],['original','Original Skelly green'],['alternate','Alternate green / white'],['green','Solid emerald'],['red','Solid crimson'],['gold','Solid gold'],['custom','Custom hex color']] },
       { name: 'emblem_hex', label: 'Custom color (#RRGGBB)', type: 'text', max: 7, value: '#67bd44', showIf: {emblem_ink:'custom'} },
-      { name: 'emblem_assets', label: 'Custom emblems (up to 4 transparent PNGs)', type: 'file', accept: 'image/png', multiple: true, wide: true, hint: 'Optional. Rotate artwork between signature events.' },
+      { name: 'emblem_assets', label: 'Custom emblems (up to 4 PNGs)', type: 'file', accept: 'image/png', multiple: true, wide: true, hint: 'Optional. Rotate artwork between signature events.' },
       { name: 'emblem_size', label: 'Emblem size', type: 'select', value: 'medium', options: [['small','Small'],['medium','Medium'],['large','Large']] },
       ASPECT, RES,
       { name: 'title', label: 'Song title (optional)', type: 'text', max: 70 }, { name: 'artist', label: 'Artist (optional)', type: 'text', max: 60 },
@@ -417,7 +419,7 @@ function paintTab(tab) {
       const block=el('details',{class:'mv-group wide',id},summary,el('div',{class:'mv-group-grid'},...picked));
       nodes.splice(i,picked.length,block);
     }
-    group('mvCreative','Creative controls',['intensity','camera','grade','accents','timing','performance_mode','source_clock','opening_direction','ending_direction'],false);
+    group('mvCreative','Creative controls',['intensity','camera','grade','accents','timing','performance_mode','source_clock','lowlight','audio_copy','opening_direction','ending_direction'],false);
     group('mvSignature','Skelly signature',['emblem_opening','emblem_accents','emblem_ending','emblem_ink','emblem_hex','emblem_size','emblem_assets'],true);
     // Selecting a preset or reopening a remembered project must not wipe the
     // independent choices; the form serializer still owns all nested fields.

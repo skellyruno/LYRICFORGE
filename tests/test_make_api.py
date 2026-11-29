@@ -268,3 +268,42 @@ def test_join_and_picture_in_picture_over_http(tmp_path, monkeypatch):
                   data={"corner": "tl", "size": "30"})
     job = wait_for(c, sent.json()["job_id"])
     assert job["status"] == "done", job.get("error")
+
+@needs_ffmpeg
+def test_music_video_custom_emblems_and_aligned_audio_over_http(tmp_path,monkeypatch):
+    from PIL import Image
+    import json
+    c=client(tmp_path,monkeypatch)
+    song=media(tmp_path,'original.m4a','-f','lavfi','-i',"aevalsrc='0.7*sin(2*PI*900*t)*exp(-40*mod(t,0.5))':d=12:s=48000",'-c:a','aac','-b:a','192k')
+    clip=media(tmp_path,'performance.mp4','-f','lavfi','-i','testsrc2=s=320x180:r=30:d=13','-c:v','libx264','-threads','2')
+    marks=[]
+    for n in range(2):
+        image=Image.new('RGBA',(32,32));image.paste((25,180,35,255),(3,3,20+n*8,28))
+        path=tmp_path/f'mark{n}.png';image.save(path);marks.append(('emblem_assets',(path.name,path.read_bytes(),'image/png')))
+    files=[('song',(song.name,song.read_bytes(),'audio/mp4')),('clips',(clip.name,clip.read_bytes(),'video/mp4'))]+marks
+    data=dict(direction='signature',source_clock='synchronized',performance_mode='motion',resolution='720p',watermark='false',audio_copy='true',emblem_opening='card',emblem_ending='card',emblem_ink='custom',emblem_hex='#67bd44')
+    started=c.post('/api/music-video',data=data,files=files)
+    assert started.status_code==200,started.text
+    job=wait_for(c,started.json()['job_id'])
+    assert job['status']=='done',job.get('error')
+    assert job['outputs']['audio_copy'] and [e['asset'] for e in job['outputs']['emblem_events']]==[0,1]
+    pid=started.json()['id'];project=server.read_project(pid)
+    assert 'emblem1' in project['files'] and 'emblem2' in project['files']
+    out=tmp_path/pid/'music_video.mp4'
+    probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(out)]))
+    assert int(next(x for x in probe['streams'] if x['codec_type']=='video')['nb_frames'])==360
+    # Compare decoded audio before the terminal packet boundary, not re-encoded similarity.
+    def pcm(path):return subprocess.check_output(['ffmpeg','-v','error','-i',str(path),'-map','0:a:0','-t','11.8','-f','s16le','pipe:1'])
+    assert pcm(song)==pcm(out)
+
+@needs_ffmpeg
+def test_ab_upload_is_independent_of_music_video_emblems(tmp_path,monkeypatch):
+    c=client(tmp_path,monkeypatch)
+    class NoRender:
+        def submit(self,*args):return None
+    monkeypatch.setattr(server,'executor',NoRender())
+    wav=media(tmp_path,'sample.wav','-f','lavfi','-i','sine=f=440:d=4')
+    files=[(name,(wav.name,wav.read_bytes(),'audio/wav')) for name in ('before','after')]
+    started=c.post('/api/ab',files=files,data={'step':'2','watermark':'false'})
+    assert started.status_code==200,started.text
+    assert set(server.read_project(started.json()['id'])['files'])=={'before','after'}

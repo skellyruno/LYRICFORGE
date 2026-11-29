@@ -32,7 +32,7 @@ def observe(path,seconds,cancel=lambda:None):
             area=float(mask.mean());edge=float(np.mean(border>threshold));ys,xs=np.where(mask)
             span=float(np.ptp(xs)/W) if len(xs) else 0.
             valid=.005<=area<=.36 and edge<.07 and float(delta.mean())<23 and float(gray.mean())>=4.
-            rows.append(dict(time=i/RATE,valid=bool(valid),area=area,span=span,edge=edge))
+            rows.append(dict(time=i/RATE,valid=bool(valid),area=area,span=span,edge=edge,luma=float(np.median(gray)),highlight=float(np.percentile(gray,90))))
         previous=gray
     return rows
 
@@ -55,7 +55,7 @@ def synchronized_segments(cuts,source):
     if cuts[-1]['end']>float(source['duration'])+.001:raise ValueError('Synchronized footage must cover the song duration')
     key=(0,0);segments=[]
     for cut in cuts:
-        segments.append(dict(source=0,**{'pass':key},start=cut['start'],length=cut['end']-cut['start'],hold=0.,flash=bool(cut.get('flash')),strong=bool(cut.get('strong')),direction_settings=cut.get('direction_settings')))
+        segments.append(dict(source=0,**{'pass':key},start=cut['start'],length=cut['end']-cut['start'],hold=0.,clock_locked=True,flash=bool(cut.get('flash')),strong=bool(cut.get('strong')),direction_settings=cut.get('direction_settings')))
     return segments,[dict(key=key,source=0,path=source['path'],first=0.)]
 
 
@@ -65,3 +65,22 @@ def annotate(segments,sources,cuts):
         treatment=decision(sources[segment['source']].get('motion',[]),segment['start'],segment['length']-segment['hold'],accent=bool(cut.get('strong') or cut.get('flash')))
         segment['performance']=treatment;counts[treatment]+=1
     return counts
+
+def lowlight_grade(rows):
+    """Stable per-source decision; never lift a black frame or a bright silhouette."""
+    usable=[r for r in rows if 'luma' in r and r.get('highlight',0)>=12]
+    if len(usable)<8:return 'none'
+    median=float(np.median([r['luma'] for r in usable]))
+    highlight=float(np.median([r['highlight'] for r in usable]))
+    return 'recover' if median<35 and 12<=highlight<80 else 'none'
+
+
+def coalesce(segments):
+    """Merge adjacent identical safe treatments on the locked picture clock."""
+    out=[]
+    for original in segments:
+        row=dict(original);prev=out[-1] if out else None
+        if prev and row.get('clock_locked') and prev.get('clock_locked') and row['source']==prev['source'] and row['performance']==prev['performance'] and row['performance'] in ('wide','hold') and row.get('tone')==prev.get('tone') and row.get('direction_settings')==prev.get('direction_settings') and not row['flash'] and not prev['flash'] and abs(prev['start']+prev['length']-row['start'])<1e-6:
+            prev['length']=(row['start']+row['length'])-prev['start']
+        else:out.append(row)
+    return out

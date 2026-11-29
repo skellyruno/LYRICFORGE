@@ -207,3 +207,37 @@ def test_real_performance_render(tmp_path):
     probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(out)]))
     assert int(next(s for s in probe['streams'] if s['codec_type']=='video')['nb_frames'])==360
     ff('-ss','2','-i',str(out),'-frames:v','1','performance-direction-proof.jpg')
+
+def test_lowlight_and_coalesce():
+    import studio_mv_performance as p
+    assert p.lowlight_grade([dict(luma=14,highlight=55)]*10)=='recover'
+    assert p.lowlight_grade([dict(luma=12,highlight=190)]*10)=='none'
+    assert p.lowlight_grade([dict(luma=0,highlight=0)]*10)=='none'
+    cuts=[dict(start=0.,end=1.),dict(start=1.,end=2.),dict(start=2.,end=3.)]
+    segments,_=p.synchronized_segments(cuts,dict(path='test.mp4',duration=3.))
+    for seg,kind in zip(segments,['wide','wide','echo']):seg['performance']=kind;seg['tone']='recover'
+    q=p.coalesce(segments)
+    assert len(q)==2 and q[0]['length']==2 and q[1]['start']==2
+
+def test_native_1080p_clock_and_copy(tmp_path):
+    import studio_mv_performance as p
+    import numpy as np
+    def ff(*a):subprocess.run(['ffmpeg','-v','error','-y',*a],check=True)
+    clip=tmp_path/'clip.mp4';song=tmp_path/'song.m4a';out=tmp_path/'out.mp4'
+    ff('-f','lavfi','-i','testsrc2=s=1920x1080:r=30:d=3','-c:v','libx264','-preset','ultrafast','-threads','2',str(clip))
+    ff('-f','lavfi','-i','sine=f=440:d=3:s=48000','-c:a','aac',str(song))
+    assert mv.validate_audio_copy(song)=='aac'
+    cuts=[dict(start=0.,end=19/30),dict(start=19/30,end=57/30),dict(start=57/30,end=3.)]
+    segs,passes=p.synchronized_segments(cuts,dict(path=clip,duration=3.))
+    for seg,kind in zip(segs,['wide','echo','hold']):seg['performance']=kind
+    args,graph,_=mv.build_mv_render(song,segs,passes,1920,1080,30,out,['-c:v','libx264','-preset','ultrafast','-threads','2'],duration=3.,direction=d.resolve('signature'),audio_copy=True)
+    args[1:1]=['-filter_complex_threads','2']
+    (tmp_path/'mv_graph.txt').write_text(graph)
+    res=subprocess.run(args,cwd=tmp_path,capture_output=True,text=True,timeout=120)
+    assert res.returncode==0,res.stderr[-2000:]
+    data=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(out)]))
+    picture=next(x for x in data['streams'] if x['codec_type']=='video')
+    assert (int(picture['nb_frames']),picture['width'],picture['height'])==(90,1920,1080)
+    def pcm(path):return subprocess.check_output(['ffmpeg','-v','error','-i',str(path),'-map','0:a:0','-t','2.8','-f','s16le','pipe:1'])
+    assert pcm(song)==pcm(out)
+    ff('-ss','0.4','-i',str(out),'-frames:v','1','performance-1080p-proof.jpg')

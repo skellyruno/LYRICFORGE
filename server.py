@@ -3081,13 +3081,6 @@ async def create_before_after(before: UploadFile = File(...), after: UploadFile 
             if not info["has_audio"] or info["duration"] < step + .5:
                 raise HTTPException(400, f"The {label} file needs audio and must be at least {step + .5:.0f} seconds long")
             paths[label] = dest
-        for n,upload in enumerate(emblem_assets or [],start=1):
-            if Path(upload.filename or '').suffix.lower()!='.png':raise HTTPException(400,'Emblems must be transparent PNG files')
-            incoming=tmp/f'incoming-mark{n}.png';dest=tmp/f'emblem{n}.png'
-            await save_upload(upload,incoming,8*1024*1024)
-            try:mv_emblem.sanitize_upload(incoming,dest)
-            except (ValueError,OSError) as exc:raise HTTPException(400,str(exc)) from exc
-            files[f'emblem{n}']=dest
         opts = {**demo_options({"aspect": aspect, "resolution": resolution, "title": title, "watermark": watermark,
                                 "endcard": endcard}),
                 "mode": mode, "step": step, "rounds": rounds, "match": bool(match_loudness),
@@ -3293,10 +3286,12 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
                              direction: str = Form("original"), direction_secondary: str = Form("original"),
                              direction_blend: float = Form(0), camera: str = Form("auto"), grade: str = Form("auto"), accents: str = Form("auto"),
                              timing: str = Form("grid"), opening_direction: str = Form("auto"), ending_direction: str = Form("auto"),
-                             emblem_opening: str = Form("off"), emblem_accents: str = Form("off"), emblem_ending: str = Form("off"), emblem_ink: str = Form("white"), emblem_size: str = Form("medium"), performance_mode: str = Form("off"), source_clock: str = Form("montage"), emblem_assets: list[UploadFile] | None = File(None), emblem_hex: str = Form("")):
+                             emblem_opening: str = Form("off"), emblem_accents: str = Form("off"), emblem_ending: str = Form("off"), emblem_ink: str = Form("white"), emblem_size: str = Form("medium"), performance_mode: str = Form("off"), source_clock: str = Form("montage"), emblem_assets: list[UploadFile] | None = File(None), emblem_hex: str = Form(""), lowlight: str = Form("follow"), audio_copy: bool = Form(False)):
     try:
         direction_profile=mv_direction.resolve(direction,direction_secondary,direction_blend,camera=camera,grade=grade,accents=accents)
         if timing not in ('grid','adaptive') or opening_direction not in ('auto',*mv_direction.PROFILES) or ending_direction not in ('auto',*mv_direction.PROFILES):raise ValueError('Invalid timing or section direction')
+        if lowlight not in ('follow','off','auto'):raise ValueError('Invalid low-light setting')
+        if audio_copy and endcard:raise ValueError('Audio copy requires the song duration; disable the additional end card')
         if performance_mode not in ('off','motion') or source_clock not in ('montage','synchronized'):raise ValueError('Invalid performance or source clock')
         if source_clock=='synchronized' and len(footage)!=1:raise ValueError('Synchronized performance mode requires one already aligned video')
         emblem=mv_emblem.config(emblem_opening,emblem_accents,emblem_ending,emblem_ink,emblem_size,hex_color=emblem_hex)
@@ -3319,6 +3314,9 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
             raise HTTPException(400, "The song file has no audio")
         if not 10 <= info["duration"] <= MV_MAX_SONG_SECONDS:
             raise HTTPException(400, f"The song must be between 10 seconds and {MV_MAX_SONG_SECONDS // 60} minutes long")
+        if audio_copy:
+            try:mv_lib.validate_audio_copy(track)
+            except ValueError as exc:raise HTTPException(400,str(exc)) from exc
         files = {"song": track}
         total = track.stat().st_size
         for n, upload in enumerate(footage, start=1):
@@ -3331,9 +3329,16 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
             if not media["has_video"] or media["duration"] < 1:
                 raise HTTPException(400, f"{upload.filename or 'A footage file'} has no usable video")
             files[f"clip{n}"] = dest
+        for n,upload in enumerate(emblem_assets or [],start=1):
+            if Path(upload.filename or '').suffix.lower()!='.png':raise HTTPException(400,'Emblems must be transparent PNG files')
+            incoming=tmp/f'incoming-mark{n}.png';dest=tmp/f'emblem{n}.png'
+            await save_upload(upload,incoming,8*1024*1024)
+            try:mv_emblem.sanitize_upload(incoming,dest)
+            except (ValueError,OSError) as exc:raise HTTPException(400,str(exc)) from exc
+            files[f'emblem{n}']=dest
         opts = {**demo_options({"aspect": aspect, "resolution": resolution, "title": title, "watermark": watermark,
                                 "endcard": endcard}),
-                "intensity": intensity if intensity in (*beat.INTENSITY,"auto") else "medium", "artist": edit._clip_text(artist, 60), "direction":direction_profile,"timing":timing,"opening_direction":opening_direction,"ending_direction":ending_direction,"emblem":emblem,"performance_mode":performance_mode,"source_clock":source_clock}
+                "intensity": intensity if intensity in (*beat.INTENSITY,"auto") else "medium", "artist": edit._clip_text(artist, 60), "direction":direction_profile,"timing":timing,"opening_direction":opening_direction,"ending_direction":ending_direction,"emblem":emblem,"performance_mode":performance_mode,"source_clock":source_clock,"lowlight":lowlight,"audio_copy":audio_copy}
         project_id = demo_project("mv", opts["title"] or "Music video", files, {"options": opts})
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -3371,18 +3376,22 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         import studio_mv_performance as performance
         motion_enabled=opts.get("performance_mode","off")=="motion" or direction_profile["primary"]=="signature"
         synchronized=opts.get("source_clock","montage")=="synchronized"
+        lowlight=opts.get("lowlight","follow");rescue=direction_profile["grade"]!="off" and (lowlight=="auto" or lowlight=="follow" and direction_profile["primary"]=="signature")
         sources = []
         for n, path in enumerate(footage):
             info = clips.probe_media(path)
             track = edit.activity_track(path, 0.0, min(info["duration"], 600.0), fps=1, w=64, h=36)
             sources.append({"path": path, "duration": info["duration"], "activity": [0.0] + [float(pt["level"]) for pt in track]})
-            if motion_enabled:
+            if motion_enabled or rescue:
                 sources[-1]['motion']=performance.observe(path,min(info['duration'],duration if synchronized else 480.),cancel=lambda:check_cancel(job_id))
             check_cancel(job_id)
             with job_lock:
                 jobs[job_id].update(stage="mv_footage", progress=5 + round(15 * (n + 1) / len(footage)))
         segments,passes=performance.synchronized_segments(cuts,sources[0]) if synchronized else mv_lib.pick_segments(cuts,sources)
         performance_counts=performance.annotate(segments,sources,cuts) if motion_enabled else {}
+        if rescue:
+            for segment in segments:segment["tone"]=performance.lowlight_grade(sources[segment["source"]].get("motion",[]))
+        if synchronized and motion_enabled:segments=performance.coalesce(segments)
         W, H = viz_lib.output_size(opts["aspect"], opts["resolution"])
         fps = 30
         brand, logo = load_brand(), brand_logo_path()
@@ -3404,18 +3413,21 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         def build(codec: str, target: Path, script: str):
             return mv_lib.build_mv_render(song, segments, passes, W, H, fps, target,
                                           perf.encode_args(codec, settings["renderSpeed"], W, H, profile["threads"]),
-                                          duration=duration, ass_name=ass_name, script_name=script,direction=direction_profile,emblem_events=emblem_events,emblem_images=emblem_images)
+                                          duration=duration, ass_name=ass_name, script_name=script,direction=direction_profile,emblem_events=emblem_events,emblem_images=emblem_images,audio_copy=opts.get("audio_copy",False))
         seconds = encode_graph(child, settings, p, build, temporary)
         temporary.replace(p / "music_video_raw.mp4")
         finish_child(child)
         finish_with_brand(p, job_id, settings, p / "music_video_raw.mp4", p / "music_video.mp4", W, H, fps, seconds, opts,
                           brand, logo, 80, 18)
+        if opts.get("audio_copy",False):
+            check_cancel(job_id)
+            mv_lib.restore_audio(p/"music_video.mp4",song,duration)
         with job_lock:
             jobs[job_id].update(status="done", stage="complete", progress=100,
                                 elapsed_seconds=round(time.monotonic() - started, 2),
                                 outputs={"video": file_url(project_id, "music_video.mp4"), "seconds": round(seconds, 1),
                                          "bpm": analysis["bpm"], "cuts": len(segments), "clips": len(footage),
-                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"confidence": confidence,
+                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"confidence": confidence,
                                          "warning": None if confidence >= beat.LOW_CONFIDENCE else
                                          "This song has no clear, steady beat, so the cuts follow a best-guess grid and may feel arbitrary. "
                                          "Music videos work best with a regular tempo."})
