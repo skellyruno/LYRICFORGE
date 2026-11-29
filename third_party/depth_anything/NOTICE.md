@@ -1,0 +1,1 @@
+Depth Anything V2 Small (Apache-2.0) upstream https://github.com/DepthAnything/Depth-Anything-V2 ; quantized ONNX conversion https://huggingface.co/onnx-community/depth-anything-v2-small ; pinned revision f7421df0cc30f121782ab050d42f0a423291dcde. Model weights not stored in Git. See LICENSE.txt.
