@@ -13,6 +13,33 @@ from studio_mv_scene import story_plan, place_layer, title_asset, DepthPlacement
 from studio_mv_surreal import radial, selected_subject, warp_environment
 
 
+def tracked_projection(path,start,n,fps,w,h,cfg,cancel):
+    """Preflight an explicitly selected surface using the existing strict tracker."""
+    from studio_planar_track import track
+    region=cfg['track_region'];quad=np.asarray(cfg['quad'],dtype=np.float64)
+    if quad.shape!=(4,2) or not np.isfinite(quad).all():raise ValueError('Invalid tracked quad')
+    if len(region)!=4 or not all(math.isfinite(v) for v in region):raise ValueError('Invalid track region')
+    x,y,rw,rh=region
+    anchor=cfg.get('depth_anchor')
+    if anchor is not None and (len(anchor)!=2 or not x<=anchor[0]<=x+rw or not y<=anchor[1]<=y+rh):raise ValueError('Depth anchor must be inside tracked region')
+    if n/fps<.2:raise ValueError('Tracked projection needs at least 0.2 seconds')
+    result=track(path,start/fps,n/fps,region,mode='perspective',recover=False,cancel=cancel)
+    rows=result['frames']
+    if len(rows)!=n or result['source_first_frame']!=start or abs(result['fps']-fps)>.001:raise ValueError('Tracked projection clock mismatch')
+    points=quad/np.array([w,h]);points=np.vstack((points,anchor)) if anchor is not None else points
+    projected=[]
+    for i,row in enumerate(rows):
+        cancel();m=np.asarray(row['matrix'],np.float64)
+        if row['frame']!=i or not row.get('visible') or m.shape!=(3,3) or not np.isfinite(m).all():raise ValueError('Invalid tracked surface frame')
+        hom=np.column_stack((points,np.ones(len(points))))@m.T
+        den=hom[:,2]
+        if np.any(np.abs(den)<.2) or np.min(den)*np.max(den)<=0:raise ValueError('Unstable projection plane')
+        xy=hom[:,:2]/den[:,None];q=xy[:4]*np.array([w,h]);a=xy[4].tolist() if anchor is not None else None
+        if not np.isfinite(xy).all() or not cv.isContourConvex(q.astype(np.float32)) or cv.contourArea(q.astype(np.float32))<4 or np.any(np.abs(xy)>2) or (a is not None and not all(0<=v<=1 for v in a)):raise ValueError('Tracked projection left valid plane')
+        projected.append((q,a))
+    return projected,{'min_track_confidence':min(r['confidence'] for r in rows),'max_track_error_px':max(r['error_px'] for r in rows)}
+
+
 def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None, cancel=lambda:None):
     fps=recipe['fps'];total=recipe['frames'];w,h=recipe['size']
     if type(fps) is not int or fps not in (24,25,30) or type(total) is not int or not 1<=total<=30*fps:raise ValueError('Scene preview must contain 1 frame to 30 seconds at 24/25/30fps')
@@ -63,7 +90,9 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                     try:
                         if not cap.isOpened() or not cap.set(cv.CAP_PROP_POS_FRAMES,start):raise ValueError('Cannot seek scene source')
                         if int(round(cap.get(cv.CAP_PROP_POS_FRAMES)))!=start:raise ValueError('Scene source seek mismatch')
-                        depth=None;placement=None;matte=None
+                        depth=None;placement=None;matte=None;projection=None
+                        if mode=='projection' and 'track_region' in cfg:
+                            projection,metrics=tracked_projection(paths[name],start,n,fps,w,h,cfg,cancel);stats.update(metrics)
                         if mode=='projection' and 'depth_anchor' in cfg:
                             from studio_scene_depth import RelativeDepth,TemporalDepth
                             if depth_model is None:depth_model=depth_factory() if depth_factory else RelativeDepth()
@@ -78,13 +107,14 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                             t=j/max(1,n-1);result=frame
                             if mode=='projection':
                                 art=assets[name];occ=None
+                                quad,anchor=projection[j] if projection is not None else (cfg['quad'],cfg.get('depth_anchor'))
                                 if depth is not None:
                                     d,info=depth.update(frame)
                                     if info['cut']:raise ValueError('Depth shot contains a picture cut')
-                                    _,visible,occ=placement.update(frame,d,cfg['depth_anchor'],art,cfg['quad']);stats['visibility'].append(visible['visible_ink'])
+                                    _,visible,occ=placement.update(frame,d,anchor,art,quad);stats['visibility'].append(visible['visible_ink'])
                                 title=cfg.get('title','off')
                                 if title!='off':art=title_asset(art,t if title=='reveal' else 1-t)
-                                result=place_layer(frame,art,cfg['quad'],foreground=occ,shadow=cfg.get('shadow',0.),reflection=cfg.get('reflection',0.))
+                                result=place_layer(frame,art,quad,foreground=occ,shadow=cfg.get('shadow',0.),reflection=cfg.get('reflection',0.),light=cfg.get('light',0.),opacity=cfg.get('opacity',1.))
                             elif mode=='radial':
                                 row=choose(performer.detect(frame,'pose'),region);alpha=selected_subject(frame,row);alpha,_=matte.update(frame,alpha);region=row['region']
                                 bg=warp_environment(plates[name],cfg.get('warp',0.),t*2*math.pi)

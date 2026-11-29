@@ -50,7 +50,7 @@ def relative_occlusion(depth,anchor,margin=.07):
     return a.astype(np.float32),float(mid)
 
 
-def place_layer(background,asset,quad,*,foreground=None,shadow=0.,reflection=0.):
+def place_layer(background,asset,quad,*,foreground=None,shadow=0.,reflection=0.,light=0.,opacity=1.):
     """Project premultiplied BGRA onto a convex quad; optional 2D ground effects.
     Quad order TL,TR,BR,BL. Reflection assumes horizontal screen-space ground.
     """
@@ -59,10 +59,16 @@ def place_layer(background,asset,quad,*,foreground=None,shadow=0.,reflection=0.)
     q=np.asarray(quad,np.float32)
     if q.shape!=(4,2) or not np.isfinite(q).all() or not cv.isContourConvex(q) or cv.contourArea(q)<4 or np.max(np.abs(q))>2*max(w,h):raise ValueError('Invalid layer quad')
     if not 0<=shadow<=.6 or not 0<=reflection<=.4:raise ValueError('Invalid ground effect')
+    if not 0<=light<=1 or not 0<=opacity<=1:raise ValueError('Invalid projection appearance')
     occ=None if foreground is None else _matte(foreground,(h,w))
     ah,aw=asset.shape[:2];rgba=asset.astype(np.float32)/255;rgba[:,:,:3]*=rgba[:,:,3:4]
     m=cv.getPerspectiveTransform(np.float32([[0,0],[aw-1,0],[aw-1,ah-1],[0,ah-1]]),q)
-    layer=cv.warpPerspective(rgba,m,(w,h));a=layer[:,:,3:4];base=background.astype(np.float32)/255;out=base.copy()
+    layer=cv.warpPerspective(rgba,m,(w,h))*opacity;a=layer[:,:,3:4];base=background.astype(np.float32)/255;out=base.copy()
+    if light:
+        luma=cv.cvtColor(base,cv.COLOR_BGR2GRAY)
+        local=cv.GaussianBlur(luma,(0,0),max(1.,min(h,w)*.018))
+        gain=1-light*(1-np.clip(.35+local,.35,1.))
+        layer[:,:,:3]*=gain[:,:,None]
     ground=float((q[2,1]+q[3,1])/2)
     if shadow:
         # Compress the existing silhouette towards the specified ground plane.
