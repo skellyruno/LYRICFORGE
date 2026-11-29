@@ -32,7 +32,7 @@ def observe(path,seconds,cancel=lambda:None):
             area=float(mask.mean());edge=float(np.mean(border>threshold));ys,xs=np.where(mask)
             span=float(np.ptp(xs)/W) if len(xs) else 0.
             valid=.005<=area<=.36 and edge<.07 and float(delta.mean())<23 and float(gray.mean())>=4.
-            rows.append(dict(time=i/RATE,valid=bool(valid),area=area,span=span,edge=edge,luma=float(np.median(gray)),highlight=float(np.percentile(gray,90))))
+            rows.append(dict(time=i/RATE,valid=bool(valid),area=area,span=span,edge=edge,luma=float(np.median(gray)),highlight=float(np.percentile(gray,90)),p99=float(np.percentile(gray,99))))
         previous=gray
     return rows
 

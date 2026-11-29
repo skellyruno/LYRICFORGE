@@ -33,7 +33,7 @@ const TABS = [
       { name: 'camera', label: 'Camera punch-ins', type: 'select', value: 'auto', options: MV_OVERRIDES },
       { name: 'grade', label: 'Color grade', type: 'select', value: 'auto', options: MV_OVERRIDES },
       { name: 'accents', label: 'Beat accents', type: 'select', value: 'auto', options: MV_OVERRIDES },
-      { name: 'timing', label: 'Music timing', type: 'select', value: 'grid', options: [['grid','Beat grid'],['adaptive','Adaptive attack cues (beta)']] },
+      { name: 'timing', label: 'Music timing', type: 'select', value: 'grid', options: [['grid','Beat grid'],['adaptive','Adaptive attack cues (beta)'],['narrative','Narrative — acoustic sections'],['vocal','Vocal phrases — local model (beta)']] },
       { name: 'performance_mode', label: 'Performance framing', type: 'select', value: 'off', options: [['off','Follow direction'],['motion','Protect motion / wide framing']] },
       { name: 'lowlight', label: 'Low-light recovery', type: 'select', value: 'follow', options: [['follow','Follow direction'],['off','Preserve original darkness'],['auto','Recover dark footage']] },
       { name: 'source_clock', label: 'Source timing', type: 'select', value: 'montage', options: [['montage','Automatic montage'],['synchronized','One aligned performance — keep timing']] },

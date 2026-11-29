@@ -94,6 +94,7 @@ jobs:
             studio_scene_composite.py
             studio_mv.py
             studio_mv_performance.py
+            studio_mv_narrative.py
             studio_mv_direction.py
             studio_mv_music.py
             studio_mv_emblem.py

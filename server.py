@@ -252,7 +252,7 @@ async def save_upload(file: UploadFile, dest: Path, limit: int | None = None) ->
         staging.unlink(missing_ok=True)
 
 
-def load_model():
+def load_model(*,local_only=False):
     global _model
     with model_lock:
         if _model is None:
@@ -267,6 +267,7 @@ def load_model():
                 profile = getattr(model_request, "profile", "balanced")
                 options["cpu_threads"] = perf.profile_config(profile)["threads"]
                 options["num_workers"] = 1
+            if local_only:options["local_files_only"]=True
             _model = WhisperModel(name, **options)
     return _model
 
@@ -3289,7 +3290,7 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
                              emblem_opening: str = Form("off"), emblem_accents: str = Form("off"), emblem_ending: str = Form("off"), emblem_ink: str = Form("white"), emblem_size: str = Form("medium"), performance_mode: str = Form("off"), source_clock: str = Form("montage"), emblem_assets: list[UploadFile] | None = File(None), emblem_hex: str = Form(""), lowlight: str = Form("follow"), audio_copy: bool = Form(False)):
     try:
         direction_profile=mv_direction.resolve(direction,direction_secondary,direction_blend,camera=camera,grade=grade,accents=accents)
-        if timing not in ('grid','adaptive') or opening_direction not in ('auto',*mv_direction.PROFILES) or ending_direction not in ('auto',*mv_direction.PROFILES):raise ValueError('Invalid timing or section direction')
+        if timing not in ('grid','adaptive','narrative','vocal') or opening_direction not in ('auto',*mv_direction.PROFILES) or ending_direction not in ('auto',*mv_direction.PROFILES):raise ValueError('Invalid timing or section direction')
         if lowlight not in ('follow','off','auto'):raise ValueError('Invalid low-light setting')
         if audio_copy and endcard:raise ValueError('Audio copy requires the song duration; disable the additional end card')
         if performance_mode not in ('off','motion') or source_clock not in ('montage','synchronized'):raise ValueError('Invalid performance or source clock')
@@ -3362,10 +3363,23 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         analysis = beat.analyze(samples,duration)
         timing=opts.get("timing","grid")
         emblem=opts.get("emblem") or mv_emblem.config()
-        if timing=="adaptive" or any(emblem.get(k,"off")!="off" for k in ("opening","punctuation","ending")):
+        if timing in ("adaptive","narrative","vocal") or any(emblem.get(k,"off")!="off" for k in ("opening","punctuation","ending")):
             analysis["cues"]=mv_music.cues(samples)
             analysis["energy_boundaries"]=mv_music.energy_boundaries(analysis)
         if timing=="adaptive":analysis["phrase_candidates"]=mv_music.phrase_candidates(samples,analysis)
+        narrative_mode=timing in ("narrative","vocal")
+        vocal_status="not_requested"
+        if narrative_mode:
+            import studio_mv_narrative as narrative
+            analysis["narrative_sections"]=narrative.acoustic_sections(samples)
+        if timing=="vocal":
+            try:
+                model=load_model(local_only=True)
+            except (ImportError,OSError,RuntimeError,ValueError):
+                vocal_status="local_model_unavailable"
+            else:
+                analysis["vocal_phrases"]=narrative.recognized_phrases(model,song,duration,cancel=lambda:check_cancel(job_id))
+                vocal_status="recognized_candidates" if analysis["vocal_phrases"] else "no_reliable_candidates"
         del samples
         check_cancel(job_id)
         confidence = analysis.get("confidence", 1.0)
@@ -3374,7 +3388,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         if not cuts:
             raise RuntimeError("Could not find a steady beat in that song. Beat-cut videos need a clear, regular tempo.")
         import studio_mv_performance as performance
-        motion_enabled=opts.get("performance_mode","off")=="motion" or direction_profile["primary"]=="signature"
+        motion_enabled=opts.get("performance_mode","off")=="motion" or direction_profile["primary"]=="signature" or narrative_mode
         synchronized=opts.get("source_clock","montage")=="synchronized"
         lowlight=opts.get("lowlight","follow");rescue=direction_profile["grade"]!="off" and (lowlight=="auto" or lowlight=="follow" and direction_profile["primary"]=="signature")
         sources = []
@@ -3391,6 +3405,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         performance_counts=performance.annotate(segments,sources,cuts) if motion_enabled else {}
         if rescue:
             for segment in segments:segment["tone"]=performance.lowlight_grade(sources[segment["source"]].get("motion",[]))
+        visual_counts=narrative.annotate_visual(segments,sources) if narrative_mode else {}
         if synchronized and motion_enabled:segments=performance.coalesce(segments)
         W, H = viz_lib.output_size(opts["aspect"], opts["resolution"])
         fps = 30
@@ -3427,8 +3442,8 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                                 elapsed_seconds=round(time.monotonic() - started, 2),
                                 outputs={"video": file_url(project_id, "music_video.mp4"), "seconds": round(seconds, 1),
                                          "bpm": analysis["bpm"], "cuts": len(segments), "clips": len(footage),
-                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"confidence": confidence,
-                                         "warning": None if confidence >= beat.LOW_CONFIDENCE else
+                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"confidence": confidence,
+                                         "warning": ("Local vocal model unavailable or no reliable phrases; acoustic narrative timing used." if timing=="vocal" and vocal_status!="recognized_candidates" else None) if narrative_mode else None if confidence >= beat.LOW_CONFIDENCE else
                                          "This song has no clear, steady beat, so the cuts follow a best-guess grid and may feel arbitrary. "
                                          "Music videos work best with a regular tempo."})
     except Exception as exc:

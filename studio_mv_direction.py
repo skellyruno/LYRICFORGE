@@ -32,7 +32,10 @@ def resolve(primary='original',secondary='original',blend=0,*,camera='auto',grad
 
 def plan(analysis,duration,profile,intensity='auto',fps=30,*,timing='grid',opening='auto',ending='auto'):
     import studio_beat as beat
-    if timing not in ('grid','adaptive') or opening not in ('auto',*PROFILES) or ending not in ('auto',*PROFILES):raise ValueError('Invalid music direction timing')
+    if timing not in ('grid','adaptive','narrative','vocal') or opening not in ('auto',*PROFILES) or ending not in ('auto',*PROFILES):raise ValueError('Invalid music direction timing')
+    if timing in ('narrative','vocal'):
+        from studio_mv_narrative import plan as narrative_plan
+        return narrative_plan(analysis,duration,profile,intensity,fps,opening=opening,ending=ending)
     if profile['legacy'] and timing=='grid' and opening==ending=='auto':return beat.plan_cuts(analysis,duration,'medium' if intensity=='auto' else intensity)
     from studio_mv_music import sections
     intro_end,outro_start=sections(analysis,duration,fps)

@@ -118,7 +118,8 @@ def test_music_direction_controls(tmp_path):
             page.locator('[name=camera]').select_option('clean')
             page.locator('[name=grade]').select_option('auto')
             page.locator('[name=accents]').select_option('off')
-            page.locator('[name=timing]').select_option('adaptive')
+            page.locator('[name=timing]').select_option('narrative')
+            assert page.locator('[name=timing]').input_value()=='narrative'
             page.locator('[name=performance_mode]').select_option('motion')
             page.locator('[name=source_clock]').select_option('synchronized')
             page.locator('[name=lowlight]').select_option('auto')

@@ -241,3 +241,30 @@ def test_native_1080p_clock_and_copy(tmp_path):
     def pcm(path):return subprocess.check_output(['ffmpeg','-v','error','-i',str(path),'-map','0:a:0','-t','2.8','-f','s16le','pipe:1'])
     assert pcm(song)==pcm(out)
     ff('-ss','0.4','-i',str(out),'-frames:v','1','performance-1080p-proof.jpg')
+
+def test_narrative_non_grid_and_phrase_guard():
+    import numpy as np
+    import studio_mv_narrative as n
+    from studio_mv_direction import plan,resolve
+    r=11025;x=np.arange(r*12)/r
+    y=np.sin(2*np.pi*110*x)*.2
+    y[r*6:]=np.sin(2*np.pi*1200*x[r*6:])*.4
+    sections=n.acoustic_sections(y)
+    assert any(abs(c['time']-6)<1 for c in sections)
+    assert n.acoustic_sections(np.zeros(r*12))==[]
+    words=[dict(start=2,end=2.3,text='one',probability=.9),dict(start=2.4,end=3.1,text='two.',probability=.9),dict(start=4,end=4.4,text='uncertain',probability=.1)]
+    phrases=n.phrase_ends(words,12);assert len(phrases)==1 and phrases[0]['time']==3.1
+    a={'cues':[dict(time=2.7,strength=.9)],'narrative_sections':sections,'vocal_phrases':phrases,'confidence':0}
+    cuts=plan(a,12,resolve('ritual'),timing='vocal')
+    assert cuts[0]['start']==0 and cuts[-1]['end']==12
+    assert all(x['end']==y['start'] for x,y in zip(cuts,cuts[1:]))
+    assert not any(c['start']==2.7 for c in cuts)
+    assert all(not c['flash'] for c in cuts)
+
+def test_narrative_lighting_guard():
+    import studio_mv_narrative as n
+    rows=[dict(time=i*.25,luma=8,highlight=26,p99=100) for i in range(8)]
+    assert n.visual_state(rows,0,2)=='selective_light'
+    s=[dict(source=0,start=0,length=2,hold=0,performance='echo',flash=True,tone='recover')]
+    assert n.annotate_visual(s,[dict(motion=rows)])=={'selective_light':1}
+    assert s[0]['performance']=='hold' and s[0]['tone']=='none' and not s[0]['flash']
