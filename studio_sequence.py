@@ -63,7 +63,8 @@ def validate(state,assets,*,check_versions=True):
             if x['effect'] not in SFX:raise ValueError('Unsupported effect')
             gain(x['gain']);integer(x.get('offset',0),0,tl.MAX_FRAMES-n)
         else:raise ValueError('Unknown track kind')
-    if sum(x['kind']=='tracked' for x in state['layers'])>4:raise ValueError('At most four tracked graphics per sequence')
+    tracks=[x for x in state['layers'] if x['kind']=='tracked']
+    if len(tracks)>8 or sum(x['length'] for x in tracks)>1800:raise ValueError('Tracking budget: eight graphics and 60 combined seconds per sequence')
     # One music bed at any instant; multiple independently editable clips allowed.
     music=sorted((x['at'],x['at']+x['length']) for x in state['layers'] if x['kind']=='music')
     if any(a[1]>b[0] for a,b in zip(music,music[1:])):raise ValueError('Music clips must not overlap')
@@ -95,7 +96,6 @@ def apply(state,action,assets):
             s=apply(s,item,assets);reports.extend(s.get('ripple_report',[]))
         if reports:s['ripple_report']=reports
     elif kind=='ripple':
-        if any(x['kind']=='tracked' for x in s['layers']):raise ValueError('Remove tracked graphics before changing the base picture clock')
         from studio_sequence_ripple import ripple
         s=ripple(s,action['instruction'],assets)
     elif kind=='base':

@@ -32,11 +32,28 @@ def ripple(state, instruction, assets):
         if op=='replace':
             # Clock unchanged. Keep layers anchored; affected transitions are
             # checked against new base boundaries below.
+            if any(x['kind']=='tracked' and x['at']<b and a<x['at']+x['length'] for x in layers):raise ValueError('Replacement intersects a tracked shot; reselect its anchor before replacing picture')
             report.append(f'Replaced picture range {a}–{b}; independent layers retain timing')
             continue
         out=[]
         for x in layers:
             lo,hi=x['at'],x['at']+x['length']; name=x['id']
+            if x['kind']=='tracked':
+                # An unchanged initial source frame is required to reuse its ROI.
+                if op=='insert':
+                    if hi<=a:out.append(x)
+                    elif lo>=a:
+                        out.append({**x,'at':lo+b});report.append(f'Moved tracked {name} by +{b} frames')
+                    else:raise ValueError('Insertion splits a tracked shot; reselect its anchor or shorten the track')
+                else:
+                    if hi<=a:out.append(x)
+                    elif lo>=b:
+                        out.append({**x,'at':lo-(b-a)});report.append(f'Moved tracked {name} by -{b-a} frames')
+                    elif a<=lo and hi<=b:report.append(f'Removed tracked {name}: entire tracked shot cut')
+                    elif lo<a and hi<=b and a-lo>=30:
+                        out.append({**x,'length':a-lo});report.append(f'Trimmed tracked {name} to {a-lo} frames; anchor retained')
+                    else:raise ValueError('Cut changes a tracking anchor or splits its shot; reselect the anchor or shorten the track')
+                continue
             if op=='insert':
                 if hi<=a:out.append(x)
                 elif lo>=a:out.append({**x,'at':lo+b});report.append(f'Moved {name} by +{b} frames')

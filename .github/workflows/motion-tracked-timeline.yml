@@ -4,6 +4,8 @@ on:
     paths:
       - 'studio_tracked_graphic.py'
       - 'studio_planar_track.py'
+      - 'studio_tracking_discovery.py'
+      - 'field-notes/inference/test_tracking_discovery.py'
       - 'studio_sequence*.py'
       - 'static/autoclip.js'
       - 'static/index.html'
@@ -27,14 +29,15 @@ jobs:
       - run: python -m pip install numpy opencv-python-headless pytest Pillow fastapi uvicorn python-multipart httpx playwright
       - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - run: python -m playwright install --with-deps chromium
-      - run: python -m py_compile studio_planar_track.py studio_tracked_graphic.py studio_sequence.py studio_sequence_render.py studio_sequence_quality.py studio_sequence_api.py
+      - run: python -m py_compile studio_planar_track.py studio_tracked_graphic.py studio_sequence.py studio_sequence_render.py studio_sequence_quality.py studio_sequence_api.py studio_tracking_discovery.py
       - run: node --check static/autoclip.js
-      - run: python -m pytest -q field-notes/inference/test_planar_track.py field-notes/inference/test_tracked_graphic.py field-notes/inference/test_tracked_sequence_integration.py field-notes/inference/test_tracked_sequence_ui.py tests/test_studio_sequence.py tests/test_sequence_v4_render.py
+      - run: python -m pytest -q field-notes/inference/test_planar_track.py field-notes/inference/test_tracked_graphic.py field-notes/inference/test_tracked_sequence_integration.py field-notes/inference/test_tracked_sequence_ui.py field-notes/inference/test_tracking_discovery.py tests/test_studio_sequence.py tests/test_sequence_v4_render.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: tracked-timeline-ui
           path: |
+            tracked-discovery-editor.png
             tracked-region-editor.png
             tracked-timeline-lane.png
           if-no-files-found: warn

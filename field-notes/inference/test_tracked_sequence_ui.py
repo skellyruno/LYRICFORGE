@@ -30,6 +30,8 @@ def test_preview_endpoint(tmp_path):
     assert client.get(url).status_code==200
     good=client.post(url+'/tracking-frame',json={'revision':0,'at':6,'format':'720p'})
     assert good.status_code==200 and base64.b64decode(good.json()['image']).startswith(b'\xff\xd8')
+    suggested=client.post(url+'/tracking-frame',json={'revision':0,'at':6,'discover':'surface'})
+    assert suggested.status_code==200 and suggested.json()['candidates']
     assert client.post(url+'/tracking-frame',json={'revision':0,'at':60}).status_code==422
     assert client.post(url+'/tracking-frame',json={'revision':1,'at':6}).status_code==409
     assert client.post(url+'/tracking-frame',json={'revision':0,'at':6,'format':'../file'}).status_code==422
@@ -54,8 +56,12 @@ def test_browser_region_drag(tmp_path):
             page.locator('#seqKind').select_option('tracked')
             page.locator('#seqAt').fill('0.2');page.locator('#seqLength').fill('1.2')
             page.locator('#seqTrackText').fill('SKELL MOTION')
+            page.locator('#seqTrackDiscover').select_option('surface')
             page.locator('#seqTrackPreview').click()
             frame=page.locator('#seqTrackFrame');frame.wait_for(state='visible')
+            proposal=page.locator('#seqTrackCandidates button').first;proposal.click()
+            assert page.locator('#seqTrackMode').input_value()=='perspective'
+            page.locator('#seqTracking').screenshot(path='tracked-discovery-editor.png')
             frame.scroll_into_view_if_needed();r=frame.bounding_box();assert r and r['width']>100
             page.mouse.move(r['x']+.16*r['width'],r['y']+.20*r['height']);page.mouse.down()
             page.mouse.move(r['x']+.74*r['width'],r['y']+.76*r['height'],steps=8);page.mouse.up()

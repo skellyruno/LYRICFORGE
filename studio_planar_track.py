@@ -11,8 +11,8 @@ import numpy as np
 def track(path, start, seconds, region, *, mode='similarity', cancel=lambda:None):
     import cv2
     if mode not in ('similarity','perspective'):raise ValueError('Unsupported tracking mode')
-    if not (math.isfinite(start) and start>=0 and math.isfinite(seconds) and 1<=seconds<=12):
-        raise ValueError('Track a 1–12 second shot')
+    if not (math.isfinite(start) and start>=0 and math.isfinite(seconds) and 1<=seconds<=30):
+        raise ValueError('Track a 1–30 second shot')
     if len(region)!=4 or not all(math.isfinite(x) for x in region):raise ValueError('Invalid normalized region')
     x,y,w,h=region
     if min(x,y)<0 or min(w,h)<.10 or x+w>1.00000001 or y+h>1.00000001:raise ValueError('Invalid normalized region')
@@ -21,7 +21,9 @@ def track(path, start, seconds, region, *, mode='similarity', cancel=lambda:None
     try:
         fps=float(cap.get(cv2.CAP_PROP_FPS))
         if not cap.isOpened() or not 1<=fps<=120:raise ValueError('Unreadable footage')
-        first=round(start*fps);count=round(seconds*fps);cap.set(cv2.CAP_PROP_POS_FRAMES,first)
+        first=round(start*fps);count=round(seconds*fps)
+        if count>3600:raise ValueError('Tracking frame budget exceeded')
+        cap.set(cv2.CAP_PROP_POS_FRAMES,first)
         def gray():
             cancel();ok,frame=cap.read()
             if not ok:raise ValueError('Incomplete shot decode')

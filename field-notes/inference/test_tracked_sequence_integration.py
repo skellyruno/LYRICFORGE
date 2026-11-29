@@ -23,7 +23,7 @@ def test_sequence_export(tmp_path):
     assert tracked.preview_frame(state,assets,6,640,360).startswith(b'\xff\xd8')
     store.mutate(1,{'op':'undo'});assert not store.snapshot(2)['layers']
     store.mutate(2,{'op':'redo'});state=store.snapshot(3)
-    with pytest.raises(ValueError,match='Remove tracked'):seq.apply(state,{'op':'ripple','instruction':'cut 0 to 1'},assets)
+    with pytest.raises(ValueError,match='tracking anchor'):seq.apply(state,{'op':'ripple','instruction':'cut 0 to 1'},assets)
     out=tmp_path/'output.mp4';result=renderer.render(state,assets,out,width=640,height=360)
     assert result['review']['frames']==90 and result['review']['av_delta_ms']<=1
     assert result['tracking'][0]['frames']==45

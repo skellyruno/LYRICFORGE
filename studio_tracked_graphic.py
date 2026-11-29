@@ -2,7 +2,7 @@
 import math
 from pathlib import Path
 
-STYLES = {'outline', 'target', 'title'}
+STYLES = {'outline', 'target', 'title', 'decal'}
 ASPECTS = {'landscape': (16,9), 'portrait': (9,16), 'square': (1,1)}
 
 
@@ -25,7 +25,7 @@ def config(layer):
 def validate(state, layer):
     config(layer)
     at,n=layer['at'],layer['length']
-    if not 30<=n<=360: raise ValueError('Tracked graphics must last 1–12 seconds')
+    if not 30<=n<=900: raise ValueError('Tracked graphics must last 1–30 seconds')
     cursor=0
     for piece in state['base']['pieces']:
         end=cursor+piece['length']
@@ -60,13 +60,24 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
         cv2.line(canvas,(cx,cy-radius//3),(cx,cy+radius//3),color,line,cv2.LINE_AA)
     elif c['style']=='outline':
         cv2.rectangle(canvas,(x0,y0),(x1,y1),color,line,cv2.LINE_AA)
-    if c['text'] or c['style']=='title':
+    if c['style']=='decal':
+        label=c['text'] or 'SKELL';available=max(1,x1-x0-12)
+        font=min(font,max(.18,available/max(1,cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,1,1)[0][0])))
+        (tw,th),bl=cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,font,1)
+        if tw+8>x1-x0 or th+bl+8>y1-y0:raise ValueError('Decal label does not fit the selected surface')
+        cx=(x0+x1-tw)//2;cy=(y0+y1+th)//2
+        cv2.rectangle(canvas,(x0,y0),(x1,y1),(25,25,25,110),-1)
+        cv2.putText(canvas,label,(cx,cy),cv2.FONT_HERSHEY_SIMPLEX,font,(245,245,245,220),1,cv2.LINE_AA)
+    elif c['text'] or c['style']=='title':
         label=c['text'] or 'TRACKED'; (tw,th),bl=cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,font,line)
         if tw+16>width: raise ValueError('Graphic label too wide for this export')
         tx=min(x0,width-tw-16); ty=max(th+12,min(y0-7,height-bl-8))
         cv2.rectangle(canvas,(tx,ty-th-8),(tx+tw+14,ty+bl+5),(18,18,18,230),-1)
         cv2.putText(canvas,label,(tx+7,ty),cv2.FONT_HERSHEY_SIMPLEX,font,color,line,cv2.LINE_AA)
     folder=Path(folder); folder.mkdir()
+    import shutil
+    # Keep temporary alpha frames bounded; fail cleanly if storage is exhausted.
+    if shutil.disk_usage(folder).free<64*1024*1024:raise RuntimeError('Insufficient space for tracked graphics')
     scale=np.diag([width,height,1.]); inverse=np.diag([1/width,1/height,1.])
     for i,row in enumerate(result['frames']):
         cancel(); m=np.array(row['matrix'],dtype=float)
@@ -74,6 +85,7 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
         if m.shape!=(3,3) or not np.isfinite(m).all():raise RuntimeError('Invalid track transform')
         px=scale@m@inverse
         warped=cv2.warpPerspective(canvas,px,(width,height),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT,borderValue=(0,0,0,0))
+        if i%30==0 and shutil.disk_usage(folder).free<64*1024*1024:raise RuntimeError('Insufficient space for tracked graphics')
         if not cv2.imwrite(str(folder/f'{i:04d}.png'),warped,[cv2.IMWRITE_PNG_COMPRESSION,1]):raise RuntimeError('Could not write tracked graphic frame')
     return {'frames':n,'min_confidence':min(r['confidence'] for r in result['frames']),'max_error_px':max(r['error_px'] for r in result['frames']),'mode':c['mode']}
 
@@ -100,3 +112,15 @@ def preview_frame(state, assets, at, width, height):
     result=subprocess.run(['ffmpeg','-hide_banner','-nostdin','-v','error','-ss',f'{frame/30:.9f}','-i',str(path.resolve()),'-map','0:v:0','-frames:v','1','-vf',vf,'-c:v','mjpeg','-q:v','3','-f','image2pipe','pipe:1'],capture_output=True,timeout=15,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if result.returncode or not result.stdout.startswith(b'\xff\xd8') or len(result.stdout)>1_500_000:raise ValueError('Could not decode tracking reference frame')
     return result.stdout
+
+
+def discover(state, assets, at, width, height, kind, image):
+    from studio_tracking_discovery import propose
+    following=None
+    if kind=='moving':
+        asset,src=preview_source(state,at)
+        for step in (6,3,1):
+            if at+step>=state['base']['frames']:continue
+            if preview_source(state,at+step)==(asset,src+step):
+                following=preview_frame(state,assets,at+step,width,height);break
+    return propose(image,kind,following)

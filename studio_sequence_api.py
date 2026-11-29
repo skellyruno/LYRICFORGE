@@ -19,6 +19,7 @@ class Mutation(BaseModel):
 class TrackingFrame(BaseModel):
     revision:int=Field(ge=0,strict=True)
     at:int=Field(ge=0,strict=True)
+    discover:str=Field(default='manual',pattern=r'^(manual|performer|moving|surface)$')
     format:str=Field(default='720p',pattern=r'^(720p|1080p|portrait|square)$')
 class Request(BaseModel):
     revision:int=Field(ge=0)
@@ -113,8 +114,12 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             w,h=FORMATS[body.format]
             try:picture=tracked.preview_frame(state,assets,body.at,w,h)
             except subprocess.TimeoutExpired as exc:raise ValueError('Tracking reference frame timed out') from exc
+            candidates=[]
+            if body.discover!='manual':
+                try:candidates=tracked.discover(state,assets,body.at,w,h,body.discover,picture)
+                except subprocess.TimeoutExpired as exc:raise ValueError('Tracking discovery timed out') from exc
             store.snapshot(body.revision)
-            return {'image':base64.b64encode(picture).decode('ascii'),'at':body.at,'revision':body.revision}
+            return {'image':base64.b64encode(picture).decode('ascii'),'at':body.at,'revision':body.revision,'candidates':candidates}
         return respond(f)
     @router.post('/preview-edit')
     def preview(pid:str,body:Mutation):
