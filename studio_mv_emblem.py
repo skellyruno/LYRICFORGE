@@ -11,12 +11,14 @@ INKS={'white','original','green','red','gold','alternate','custom'}
 SOLID_INKS={'white':(235,235,235),'green':(103,189,68),'red':(217,64,67),'gold':(214,177,94)}
 ACCENTS={'off','overlay','insert'}
 
-def config(opening='off',punctuation='off',ending='off',ink='white',size='medium',*,hex_color=''):
+def config(opening='off',punctuation='off',ending='off',ink='white',size='medium',*,hex_color='',ending_seconds=1.2):
     if opening not in OPENINGS or ending not in MODES or punctuation not in ACCENTS or ink not in INKS or size not in ('small','medium','large'):raise ValueError('Invalid emblem treatment')
+    if type(ending_seconds) not in (int,float) or not math.isfinite(ending_seconds) or ending_seconds not in (1.2,2,3,5):raise ValueError('Invalid emblem ending duration')
     import re
     if ink=='custom' and not re.fullmatch(r'#[0-9a-fA-F]{6}',hex_color):raise ValueError('Custom emblem color must be #RRGGBB')
     result={'opening':opening,'punctuation':punctuation,'ending':ending,'ink':ink,'size':size}
     if ink=='custom':result['hex_color']=hex_color
+    if ending_seconds!=1.2:result['ending_seconds']=ending_seconds
     return result
 
 def schedule(analysis,cuts,duration,fps,settings):
@@ -31,14 +33,15 @@ def schedule(analysis,cuts,duration,fps,settings):
         opening_at=round((max(nearby,key=lambda c:c['strength'])['time'] if nearby else min(3.3,duration/4))*fps)
         opening_frames=min(n,round(.85*fps));opening='reveal'
     if opening!='off':add(opening_at,opening_frames,opening,'opening')
-    if settings['ending']!='off':add(total-n,n,settings['ending'],'ending')
+    end_n=min(round(settings.get('ending_seconds',1.2)*fps),max(1,total//3)) if settings.get('ending_seconds',1.2)!=1.2 else n
+    if settings['ending']!='off':add(total-end_n,end_n,settings['ending'],'ending')
     if settings['punctuation']!='off':
         boundaries=analysis.get('energy_boundaries',[])
         candidates=[(round(b['time']*fps),abs(b['change'])) for b in boundaries if b['change']>0]
         candidates += [(round(c['start']*fps),.1+float(c.get('energy',0))*.1) for c in cuts if c.get('flash') or c.get('strong')]
         chosen=[]
         for at,_ in sorted(candidates,key=lambda r:(-r[1],r[0])):
-            if not max(n,opening_at+opening_frames)+fps<=at<=total-n-fps:continue
+            if not max(n,opening_at+opening_frames)+fps<=at<=total-max(n,end_n)-fps:continue
             if any(abs(at-b)<6*fps for b in chosen):continue
             chosen.append(at)
             if len(chosen)>=8:break

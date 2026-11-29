@@ -30,12 +30,14 @@ def resolve(primary='original',secondary='original',blend=0,*,camera='auto',grad
     legacy=(primary==secondary=='original' or primary=='original' and blend==0 or secondary=='original' and blend==100) and camera==grade==accents=='auto'
     return {'primary':primary,'secondary':secondary,'blend':blend,'camera':camera,'grade':grade,'accents':accents,'legacy':legacy,'settings':settings}
 
-def plan(analysis,duration,profile,intensity='auto',fps=30,*,timing='grid',opening='auto',ending='auto'):
+def plan(analysis,duration,profile,intensity='auto',fps=30,*,timing='grid',opening='auto',ending='auto',ending_hold=0):
     import studio_beat as beat
     if timing not in ('grid','adaptive','narrative','vocal') or opening not in ('auto',*PROFILES) or ending not in ('auto',*PROFILES):raise ValueError('Invalid music direction timing')
+    if type(ending_hold) not in (int,float) or not math.isfinite(ending_hold) or ending_hold not in (0,6,10,14):raise ValueError('Invalid closing shot duration')
+    if ending_hold and timing not in ('narrative','vocal'):raise ValueError('Closing shot requires Narrative or Vocal timing')
     if timing in ('narrative','vocal'):
         from studio_mv_narrative import plan as narrative_plan
-        return narrative_plan(analysis,duration,profile,intensity,fps,opening=opening,ending=ending)
+        return narrative_plan(analysis,duration,profile,intensity,fps,opening=opening,ending=ending,ending_hold=ending_hold)
     if profile['legacy'] and timing=='grid' and opening==ending=='auto':return beat.plan_cuts(analysis,duration,'medium' if intensity=='auto' else intensity)
     from studio_mv_music import sections
     intro_end,outro_start=sections(analysis,duration,fps)

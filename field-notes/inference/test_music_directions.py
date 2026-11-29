@@ -319,3 +319,19 @@ def test_visual_recurrence_and_clock_protection():
     assert m.protect_recurrences(segments,[dict(motifs=pairs)])==1
     assert segments[0]['performance']=='hold' and not segments[0]['flash'] and segments[0]['length']==2
     assert segments[1]['performance']=='wide'
+
+def test_continuous_closing_shot_and_independent_emblem():
+    import studio_mv_direction as d
+    import studio_mv_emblem as e
+    a={'cues':[{'time':x+.2,'strength':.95} for x in range(1,60)],'narrative_sections':[]}
+    cuts=d.plan(a,60,d.resolve('ritual'),timing='narrative',ending_hold=14,ending='clean')
+    assert cuts[-1]['start']==46 and cuts[-1]['end']==60 and cuts[-1]['closing_hold']
+    assert len([x for x in cuts if x['closing_hold']])==1
+    assert all(x['end']==y['start'] for x,y in zip(cuts,cuts[1:]))
+    assert d.plan(a,12,d.resolve('ritual'),timing='narrative',ending_hold=14)[-1]['start']==8
+    with pytest.raises(ValueError):d.plan(a,60,d.resolve('ritual'),timing='grid',ending_hold=14)
+    events=e.schedule(a,cuts,60,30,e.config('card','overlay','card',ending_seconds=3))
+    assert events[0]['frames']==36
+    assert events[-1]['frames']==90 and events[-1]['at']==1710
+    assert all(x['at']+x['frames']<=y['at'] for x,y in zip(events,events[1:]))
+    with pytest.raises(ValueError):e.config(ending_seconds=100)

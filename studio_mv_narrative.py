@@ -42,12 +42,15 @@ def phrase_ends(words,duration):
     if group:groups.append(group)
     return [dict(time=round(g[-1][1],4),start=round(g[0][0],4),strength=round(float(np.mean([w[3] for w in g])),3),kind='recognized_phrase') for g in groups if len(g)>=2 and g[-1][1]-g[0][0]>=.4]
 
-def plan(analysis,duration,profile,intensity='auto',fps=30,*,opening='auto',ending='auto'):
+def plan(analysis,duration,profile,intensity='auto',fps=30,*,opening='auto',ending='auto',ending_hold=0):
     from studio_mv_direction import resolve
     total=round(duration*fps)
     if total<4:return []
     width=min(6.,max(1.,duration*.1),duration*.25)
     intro_end,outro_start=round(width*fps),total-round(width*fps)
+    if ending_hold:
+        # Keep the opening and main body intact even on short songs.
+        outro_start=total-min(round(ending_hold*fps),total//3)
     if not 0<intro_end<outro_start<total:intro_end,outro_start=total//4,total*3//4
     events={}
     for key,priority in [('cues',1),('narrative_sections',3),('vocal_phrases',4)]:
@@ -70,9 +73,11 @@ def plan(analysis,duration,profile,intensity='auto',fps=30,*,opening='auto',endi
             best=max(options,key=lambda r:(r[0]*.85+r[1]-.8*abs(r[2]-ideal)/max(fps,maximum),-r[2]))
             end=best[2];next_reason=best[3]
         if boundary-end<round(.55*fps):end=boundary;next_reason='section_boundary'
+        if section=='ending' and ending_hold:
+            end=total
         if end<=at:end=min(total,at+max(1,minimum))
         sec=at/fps;energy=next((b['energy'] for b in analysis.get('bars',[]) if b['start']<=sec<b['end']),0.)
-        cuts.append(dict(start=sec,end=end/fps,strong=reason=='cues',flash=False,energy=energy,section=section,direction_settings=active['settings'],reason=reason))
+        cuts.append(dict(start=sec,end=end/fps,strong=reason=='cues',flash=False,energy=energy,section=section,direction_settings=active['settings'],reason=reason,closing_hold=bool(section=='ending' and ending_hold)))
         at=end;reason=next_reason
     return cuts
 

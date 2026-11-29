@@ -3287,7 +3287,7 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
                              direction: str = Form("original"), direction_secondary: str = Form("original"),
                              direction_blend: float = Form(0), camera: str = Form("auto"), grade: str = Form("auto"), accents: str = Form("auto"),
                              timing: str = Form("grid"), opening_direction: str = Form("auto"), ending_direction: str = Form("auto"),
-                             emblem_opening: str = Form("off"), emblem_accents: str = Form("off"), emblem_ending: str = Form("off"), emblem_ink: str = Form("white"), emblem_size: str = Form("medium"), performance_mode: str = Form("off"), source_clock: str = Form("montage"), emblem_assets: list[UploadFile] | None = File(None), emblem_hex: str = Form(""), lowlight: str = Form("follow"), audio_copy: bool = Form(False)):
+                             emblem_opening: str = Form("off"), emblem_accents: str = Form("off"), emblem_ending: str = Form("off"), emblem_ink: str = Form("white"), emblem_size: str = Form("medium"), performance_mode: str = Form("off"), source_clock: str = Form("montage"), emblem_assets: list[UploadFile] | None = File(None), emblem_hex: str = Form(""), lowlight: str = Form("follow"), audio_copy: bool = Form(False), ending_hold: int = Form(0), emblem_ending_seconds: float = Form(1.2)):
     try:
         direction_profile=mv_direction.resolve(direction,direction_secondary,direction_blend,camera=camera,grade=grade,accents=accents)
         if timing not in ('grid','adaptive','narrative','vocal') or opening_direction not in ('auto',*mv_direction.PROFILES) or ending_direction not in ('auto',*mv_direction.PROFILES):raise ValueError('Invalid timing or section direction')
@@ -3295,7 +3295,8 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
         if audio_copy and endcard:raise ValueError('Audio copy requires the song duration; disable the additional end card')
         if performance_mode not in ('off','motion') or source_clock not in ('montage','synchronized','scratch'):raise ValueError('Invalid performance or source clock')
         if source_clock=='synchronized' and len(footage)!=1:raise ValueError('Synchronized performance mode requires one already aligned video')
-        emblem=mv_emblem.config(emblem_opening,emblem_accents,emblem_ending,emblem_ink,emblem_size,hex_color=emblem_hex)
+        if ending_hold not in (0,6,10,14) or (ending_hold and (timing not in ('narrative','vocal') or source_clock!='synchronized')):raise ValueError('Closing shot requires Narrative or Vocal timing and one aligned performance')
+        emblem=mv_emblem.config(emblem_opening,emblem_accents,emblem_ending,emblem_ink,emblem_size,hex_color=emblem_hex,ending_seconds=emblem_ending_seconds)
         if len(emblem_assets or [])>4:raise ValueError('Choose up to four transparent PNG emblems')
     except ValueError as exc:raise HTTPException(400,str(exc)) from exc
     if Path(song.filename or "").suffix.lower() not in DEMO_AUDIO_EXT:
@@ -3339,7 +3340,7 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
             files[f'emblem{n}']=dest
         opts = {**demo_options({"aspect": aspect, "resolution": resolution, "title": title, "watermark": watermark,
                                 "endcard": endcard}),
-                "intensity": intensity if intensity in (*beat.INTENSITY,"auto") else "medium", "artist": edit._clip_text(artist, 60), "direction":direction_profile,"timing":timing,"opening_direction":opening_direction,"ending_direction":ending_direction,"emblem":emblem,"performance_mode":performance_mode,"source_clock":source_clock,"lowlight":lowlight,"audio_copy":audio_copy}
+                "intensity": intensity if intensity in (*beat.INTENSITY,"auto") else "medium", "artist": edit._clip_text(artist, 60), "direction":direction_profile,"timing":timing,"opening_direction":opening_direction,"ending_direction":ending_direction,"emblem":emblem,"performance_mode":performance_mode,"source_clock":source_clock,"lowlight":lowlight,"audio_copy":audio_copy,"ending_hold":ending_hold}
         project_id = demo_project("mv", opts["title"] or "Music video", files, {"options": opts})
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -3389,7 +3390,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         check_cancel(job_id)
         confidence = analysis.get("confidence", 1.0)
         direction_profile=opts.get("direction") or mv_direction.resolve()
-        cuts = mv_direction.plan(analysis,duration,direction_profile,opts["intensity"],timing=timing,opening=opts.get("opening_direction","auto"),ending=opts.get("ending_direction","auto"))
+        cuts = mv_direction.plan(analysis,duration,direction_profile,opts["intensity"],timing=timing,opening=opts.get("opening_direction","auto"),ending=opts.get("ending_direction","auto"),ending_hold=opts.get("ending_hold",0))
         if not cuts:
             raise RuntimeError("Could not find a steady beat in that song. Beat-cut videos need a clear, regular tempo.")
         import studio_mv_performance as performance
@@ -3429,6 +3430,12 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
             for segment in segments:segment["tone"]=performance.lowlight_grade(sources[segment["source"]].get("motion",[]))
         visual_counts=narrative.annotate_visual(segments,sources) if narrative_mode else {}
         motif_protected=motifs.protect_recurrences(segments,sources) if narrative_mode else 0
+        if synchronized and opts.get('ending_hold',0):
+            for segment,cut in zip(segments,cuts):
+                if cut.get('closing_hold'):
+                    segment['performance']='hold';segment['flash']=False;segment['strong']=False
+                    # Separate treatment boundary even when the preceding shot is also a hold.
+                    segment['closing_hold']=True
         if synchronized and motion_enabled:segments=performance.coalesce(segments)
         W, H = viz_lib.output_size(opts["aspect"], opts["resolution"])
         fps = 30
@@ -3465,7 +3472,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                                 elapsed_seconds=round(time.monotonic() - started, 2),
                                 outputs={"video": file_url(project_id, "music_video.mp4"), "seconds": round(seconds, 1),
                                          "bpm": analysis["bpm"], "cuts": len(segments), "clips": len(footage),
-                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"scratch_alignment":[{"clip":i+1,"match":source.get("alignment")} for i,source in enumerate(sources)] if scratch else [],"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"motif_protected":motif_protected,"motif_candidates":[{"clip":i+1,"pairs":src.get("motifs",[]),"unavailable":src.get("motifs_unavailable",False)} for i,src in enumerate(sources)] if narrative_mode else [],"confidence": confidence,
+                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"scratch_alignment":[{"clip":i+1,"match":source.get("alignment")} for i,source in enumerate(sources)] if scratch else [],"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"closing_hold_seconds":sum(seg["length"] for seg in segments if seg.get("closing_hold")),"motif_protected":motif_protected,"motif_candidates":[{"clip":i+1,"pairs":src.get("motifs",[]),"unavailable":src.get("motifs_unavailable",False)} for i,src in enumerate(sources)] if narrative_mode else [],"confidence": confidence,
                                          "warning": ("Local vocal model unavailable or no reliable phrases; acoustic narrative timing used." if timing=="vocal" and vocal_status!="recognized_candidates" else None) if narrative_mode else None if confidence >= beat.LOW_CONFIDENCE else
                                          "This song has no clear, steady beat, so the cuts follow a best-guess grid and may feel arbitrary. "
                                          "Music videos work best with a regular tempo."})

@@ -121,6 +121,10 @@ def test_music_direction_controls(tmp_path):
             page.locator('[name=timing]').select_option('narrative')
             assert page.locator('[name=timing]').input_value()=='narrative'
             page.locator('[name=performance_mode]').select_option('motion')
+            page.locator('[name=source_clock]').select_option('synchronized')
+            page.locator('[name=ending_hold]').select_option('10')
+            assert page.locator('[name=ending_hold]').input_value()=='10'
+            page.locator('[name=ending_hold]').select_option('0')
             page.locator('[name=source_clock]').select_option('scratch')
             assert page.locator('[name=source_clock]').input_value()=='scratch'
             page.locator('[name=lowlight]').select_option('auto')
@@ -135,6 +139,8 @@ def test_music_direction_controls(tmp_path):
             page.locator('[name=emblem_ending]').select_option('dissolve')
             page.locator('[name=emblem_ink]').select_option('white')
             page.locator('[name=emblem_size]').select_option('large')
+            page.locator('[name=emblem_ending_seconds]').select_option('3')
+            assert page.locator('[name=emblem_ending_seconds]').input_value()=='3'
             page.locator('[name=emblem_ink]').select_option('custom')
             assert page.locator('[name=emblem_hex]').is_visible()
             page.locator('[name=emblem_hex]').fill('#67bd44')

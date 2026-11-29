@@ -80,7 +80,7 @@ def coalesce(segments):
     out=[]
     for original in segments:
         row=dict(original);prev=out[-1] if out else None
-        if prev and row.get('clock_locked') and prev.get('clock_locked') and row['source']==prev['source'] and row['performance']==prev['performance'] and row['performance'] in ('wide','hold') and row.get('tone')==prev.get('tone') and row.get('direction_settings')==prev.get('direction_settings') and not row['flash'] and not prev['flash'] and abs(prev['start']+prev['length']-row['start'])<1e-6:
+        if prev and row.get('clock_locked') and prev.get('clock_locked') and row['source']==prev['source'] and row['performance']==prev['performance'] and row['performance'] in ('wide','hold') and row.get('tone')==prev.get('tone') and row.get('closing_hold',False)==prev.get('closing_hold',False) and row.get('direction_settings')==prev.get('direction_settings') and not row['flash'] and not prev['flash'] and abs(prev['start']+prev['length']-row['start'])<1e-6:
             prev['length']=(row['start']+row['length'])-prev['start']
         else:out.append(row)
     return out

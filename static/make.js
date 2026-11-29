@@ -39,6 +39,7 @@ const TABS = [
       { name: 'source_clock', label: 'Source timing', type: 'select', value: 'montage', options: [['montage','Automatic montage'],['synchronized','One aligned performance — keep timing'],['scratch','Match recorded audio (beta)']] },
       { name: 'opening_direction', label: 'Opening direction', type: 'select', value: 'auto', options: MV_SECTIONS },
       { name: 'ending_direction', label: 'Ending direction', type: 'select', value: 'auto', options: MV_SECTIONS },
+      { name: 'ending_hold', label: 'Continuous closing shot', type: 'select', value: '0', options: [['0','Follow pacing'],['6','6 seconds'],['10','10 seconds'],['14','14 seconds']], hint: 'Use Narrative/Vocal timing with one aligned performance. Short songs are capped.' },
       { name: 'audio_copy', label: 'Copy original audio (AAC / ALAC / MP3)', type: 'check', value: false, hint: 'Preserves encoded soundtrack; no extra end card.' },
       { name: 'emblem_opening', label: 'Intro', type: 'select', value: 'off', options: [...MV_MARK,['late_reveal','Delayed musical reveal']] },
       { name: 'emblem_accents', label: 'Musical punctuation', type: 'select', value: 'off', options: [['off','Off'],['overlay','Soft overlay'],['insert','Short signature insert']] },
@@ -46,6 +47,7 @@ const TABS = [
       { name: 'emblem_ink', label: 'Artwork color', type: 'select', value: 'white', options: [['white','Monochrome white'],['original','Original Skelly green'],['alternate','Alternate green / white'],['green','Solid emerald'],['red','Solid crimson'],['gold','Solid gold'],['custom','Custom hex color']] },
       { name: 'emblem_hex', label: 'Custom color (#RRGGBB)', type: 'text', max: 7, value: '#67bd44', showIf: {emblem_ink:'custom'} },
       { name: 'emblem_assets', label: 'Custom emblems (up to 4 PNGs)', type: 'file', accept: 'image/png', multiple: true, wide: true, hint: 'Optional. Rotate artwork between signature events.' },
+      { name: 'emblem_ending_seconds', label: 'Closing emblem duration', type: 'select', value: '1.2', options: [['1.2','1.2 seconds'],['2','2 seconds'],['3','3 seconds'],['5','5 seconds']] },
       { name: 'emblem_size', label: 'Emblem size', type: 'select', value: 'medium', options: [['small','Small'],['medium','Medium'],['large','Large']] },
       ASPECT, RES,
       { name: 'title', label: 'Song title (optional)', type: 'text', max: 70 }, { name: 'artist', label: 'Artist (optional)', type: 'text', max: 60 },
@@ -419,8 +421,8 @@ function paintTab(tab) {
       const block=el('details',{class:'mv-group wide',id},summary,el('div',{class:'mv-group-grid'},...picked));
       nodes.splice(i,picked.length,block);
     }
-    group('mvCreative','Creative controls',['intensity','camera','grade','accents','timing','performance_mode','source_clock','lowlight','audio_copy','opening_direction','ending_direction'],false);
-    group('mvSignature','Skelly signature',['emblem_opening','emblem_accents','emblem_ending','emblem_ink','emblem_hex','emblem_size','emblem_assets'],true);
+    group('mvCreative','Creative controls',['intensity','camera','grade','accents','timing','performance_mode','source_clock','lowlight','audio_copy','opening_direction','ending_direction','ending_hold'],false);
+    group('mvSignature','Skelly signature',['emblem_opening','emblem_accents','emblem_ending','emblem_ink','emblem_hex','emblem_size','emblem_ending_seconds','emblem_assets'],true);
     // Selecting a preset or reopening a remembered project must not wipe the
     // independent choices; the form serializer still owns all nested fields.
   }
