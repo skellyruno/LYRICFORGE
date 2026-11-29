@@ -105,12 +105,17 @@ def track(path,start,seconds,region,*,mode,model=None,cancel=lambda:None):
         fps=float(cap.get(cv2.CAP_PROP_FPS));first=round(start*fps);n=round(seconds*fps)
         if not cap.isOpened() or not 1<=fps<=60 or n>1800:raise ValueError('Invalid performer shot clock')
         cap.set(cv2.CAP_PROP_POS_FRAMES,first)
-        rows=[];initial=None;last=None;gap=hidden=rec=0;current_region=list(region)
+        rows=[];initial=None;last=None;gap=hidden=rec=0;current_region=list(region);previous=None
         for i in range(n):
             cancel();ok,frame=cap.read()
             if not ok:raise ValueError('Incomplete performer footage')
             H,W=frame.shape[:2];scale=min(1,640/max(W,H))
             frame=cv2.resize(frame,(round(W*scale),round(H*scale)));H,W=frame.shape[:2]
+            # Refuse large abrupt content changes; spatial overlap alone cannot
+            # establish continuity across a picture cut.
+            thumbnail=cv2.resize(frame,(96,54)).astype(np.float32)
+            if previous is not None and np.mean(np.abs(thumbnail-previous))/255>.45:raise ValueError('Possible picture cut in performer track')
+            previous=thumbnail
             current=choose(model.detect(frame,mode),current_region)
             m=None;error=0.;count=0;conf=0.
             if current is not None:

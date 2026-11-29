@@ -135,7 +135,7 @@ class MPHandPose:
 
         # Forward
         self.model.setInput(input_blob)
-        output_blob = self.model.forward(self.model.getUnconnectedOutLayersNames())
+        output_blob = self.model.forward(['Identity','Identity_1','Identity_2','Identity_3'])
 
         # Postprocess
         results = self._postprocess(output_blob, rotated_palm_bbox, angle, rotation_matrix, pad_bias)

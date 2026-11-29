@@ -65,9 +65,14 @@ class MPPalmDet:
         return results
 
     def _postprocess(self, output_blob, original_shape, pad_bias):
-        score = output_blob[1][0, :, 0]
-        box_delta = output_blob[0][0, :, 0:4]
-        landmark_delta = output_blob[0][0, :, 4:]
+        # OpenCV versions may return output layers in different order.
+        score_blob = next((v for v in output_blob if v.ndim == 3 and v.shape[-1] == 1), None)
+        box_blob = next((v for v in output_blob if v.ndim == 3 and v.shape[-1] == 18), None)
+        if score_blob is None or box_blob is None or score_blob.shape[1] != len(self.anchors) or box_blob.shape[1] != len(self.anchors):
+            raise ValueError("Invalid detector tensor shapes")
+        score = score_blob[0, :, 0]
+        box_delta = box_blob[0, :, 0:4]
+        landmark_delta = box_blob[0, :, 4:]
         scale = max(original_shape)
 
         # get scores

@@ -94,7 +94,7 @@ class MPPose:
 
         # Forward
         self.model.setInput(input_blob)
-        output_blob = self.model.forward(self.model.getUnconnectedOutLayersNames())
+        output_blob = self.model.forward(['Identity','Identity_1','Identity_2','Identity_3','Identity_4'])
 
         # Postprocess
         results = self._postprocess(output_blob, rotated_person_bbox, angle, rotation_matrix, pad_bias, np.array([w, h]))

@@ -18,7 +18,7 @@ MODELS={
   "palm": {
     "folder": "palm_detection_mediapipe",
     "name": "palm_detection_mediapipe_2023feb.onnx",
-    "sha256": "78ff51c38496b7fc8b8ebdb6cc8c1abb02fa6c38425c6848254cdaba57fcce7c",
+    "sha256": "78ff51c38496b7fc8b8ebdb6cc8c1abb02fa6c38427c6848254cdaba57fcce7c",
     "size": 3905734
   },
   "hand": {
