@@ -19,3 +19,5 @@ Dark street performance, magenta and blue lighting, spotlight and cast shadow, a
 
 ## Direction mixer
 Original, Golden Hour Cinema, Underground Noir, Clean Performance and Kinetic Performance. The last two are authored general-purpose modes, not additional analyzed references. Primary/secondary percentage blends numeric pacing, crop strength, grade and restrained accents. Independent camera, grade, accents and cut-speed overrides; project options persist. Legacy Original retains existing renderer. These are 2D crops and color effects, not body tracking, actual depth or physical spotlight reconstruction.
+
+Subsecond tracking accepts 6–900 normalized frames (0.2–30s). Automatic screening checks the available portion of the requested shot up to 45 frames. The full export still validates every frame. Existing saved layers are unchanged.

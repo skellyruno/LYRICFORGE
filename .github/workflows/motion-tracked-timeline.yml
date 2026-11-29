@@ -51,5 +51,7 @@ jobs:
             scene-stress-report.json
             scene-matte-comparison.png
             music-direction-blend.jpg
+            music-direction-editor.png
+            music-direction-compact.png
             scene-stress-frame.jpg
           if-no-files-found: warn

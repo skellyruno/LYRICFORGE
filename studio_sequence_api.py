@@ -20,7 +20,7 @@ class TrackingFrame(BaseModel):
     revision:int=Field(ge=0,strict=True)
     at:int=Field(ge=0,strict=True)
     discover:str=Field(default='manual',pattern=r'^(manual|performer|moving|surface)$')
-    length:int=Field(default=30,ge=30,le=900,strict=True)
+    length:int=Field(default=30,ge=6,le=900,strict=True)
     format:str=Field(default='720p',pattern=r'^(720p|1080p|portrait|square)$')
 class Request(BaseModel):
     revision:int=Field(ge=0)

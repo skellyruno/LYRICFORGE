@@ -87,3 +87,32 @@ def test_browser_region_drag(tmp_path):
             browser.close()
     finally:
         server.should_exit=True;thread.join(timeout=5);sock.close()
+
+def test_music_direction_controls(tmp_path):
+    app=make_app(tmp_path);sock=socket.socket();sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    server=uvicorn.Server(uvicorn.Config(app,log_level='warning'));thread=threading.Thread(target=lambda:server.run(sockets=[sock]),daemon=True);thread.start()
+    try:
+        deadline=time.monotonic()+10
+        while not server.started and time.monotonic()<deadline:time.sleep(.05)
+        assert server.started
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True)
+            page=browser.new_page(viewport={'width':1280,'height':900})
+            page.goto(f'http://127.0.0.1:{port}/static/index.html?desktop=1',wait_until='domcontentloaded')
+            page.wait_for_function('typeof window.SkellyMake?.open === "function" && !!window.SkellyUI')
+            page.evaluate("window.SkellyMake.open('mv')")
+            form=page.locator('#makeForm');form.wait_for(state='visible')
+            page.locator('[name=direction]').select_option('golden')
+            page.locator('[name=direction_secondary]').select_option('noir')
+            page.locator('[name=direction_blend]').fill('65')
+            page.locator('[name=camera]').select_option('clean')
+            page.locator('[name=grade]').select_option('auto')
+            page.locator('[name=accents]').select_option('off')
+            assert page.locator('[name=direction_blend]').input_value()=='65'
+            form.screenshot(path='music-direction-editor.png')
+            page.set_viewport_size({'width':860,'height':720})
+            form.screenshot(path='music-direction-compact.png')
+            assert form.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            browser.close()
+    finally:
+        server.should_exit=True;thread.join(timeout=5);sock.close()

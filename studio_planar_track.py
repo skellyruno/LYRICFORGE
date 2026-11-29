@@ -11,8 +11,8 @@ import numpy as np
 def track(path, start, seconds, region, *, mode='similarity', recover=False, cancel=lambda:None):
     import cv2
     if mode not in ('similarity','perspective'):raise ValueError('Unsupported tracking mode')
-    if not (math.isfinite(start) and start>=0 and math.isfinite(seconds) and 1<=seconds<=30):
-        raise ValueError('Track a 1–30 second shot')
+    if not (math.isfinite(start) and start>=0 and math.isfinite(seconds) and 0.2<=seconds<=30):
+        raise ValueError('Track a 0.2–30 second shot')
     if len(region)!=4 or not all(math.isfinite(x) for x in region):raise ValueError('Invalid normalized region')
     x,y,w,h=region
     if min(x,y)<0 or min(w,h)<.10 or x+w>1.00000001 or y+h>1.00000001:raise ValueError('Invalid normalized region')

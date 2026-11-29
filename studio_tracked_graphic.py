@@ -25,7 +25,7 @@ def config(layer):
 def validate(state, layer):
     config(layer)
     at,n=layer['at'],layer['length']
-    if not 30<=n<=900: raise ValueError('Tracked graphics must last 1–30 seconds')
+    if not 6<=n<=900: raise ValueError('Tracked graphics must last 0.2–30 seconds')
     cursor=0
     for piece in state['base']['pieces']:
         end=cursor+piece['length']
@@ -147,7 +147,7 @@ def discover(state, assets, at, width, height, kind, image, length=30):
     try:
         import cv2
     except ImportError as exc:raise RuntimeError('Automatic region discovery requires optional OpenCV') from exc
-    if type(length) is not int or not 30<=length<=900:raise ValueError('Choose a 1–30 second tracking duration')
+    if type(length) is not int or not 6<=length<=900:raise ValueError('Choose a 0.2–30 second tracking duration')
     if not _DISCOVERY_SLOTS.acquire(blocking=False):raise RuntimeError('Tracking discovery is busy; try again')
     try:
         asset,src=preview_source(state,at);path=Path(assets[asset]['path'])
@@ -159,7 +159,7 @@ def discover(state, assets, at, width, height, kind, image, length=30):
                 remaining=end-at;break
             cursor=end
         frames=min(length,45,remaining)
-        if frames<30:return image,[],0,'Less than one uninterrupted second remains in this shot'
+        if frames<6:return image,[],0,'Less than 0.2 uninterrupted seconds remain in this shot'
         # Match the fitted 30fps export canvas, limiting the analysis resolution.
         factor=min(1,960/max(width,height));w=max(2,round(width*factor/2)*2);h=max(2,round(height*factor/2)*2)
         vf=f'fps=30,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p'
@@ -176,7 +176,7 @@ def discover(state, assets, at, width, height, kind, image, length=30):
                 image=jpg.tobytes()
                 following=None
                 if kind=='moving':
-                    cap.set(cv2.CAP_PROP_POS_FRAMES,6);ok,next_frame=cap.read()
+                    cap.set(cv2.CAP_PROP_POS_FRAMES,min(6,frames-1));ok,next_frame=cap.read()
                     if ok:
                         ok,jpg=cv2.imencode('.jpg',next_frame,[cv2.IMWRITE_JPEG_QUALITY,92])
                         if ok:following=jpg.tobytes()

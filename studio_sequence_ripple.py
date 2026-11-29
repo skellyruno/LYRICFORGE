@@ -50,7 +50,7 @@ def ripple(state, instruction, assets):
                     elif lo>=b:
                         out.append({**x,'at':lo-(b-a)});report.append(f'Moved tracked {name} by -{b-a} frames')
                     elif a<=lo and hi<=b:report.append(f'Removed tracked {name}: entire tracked shot cut')
-                    elif lo<a and hi<=b and a-lo>=30:
+                    elif lo<a and hi<=b and a-lo>=6:
                         out.append({**x,'length':a-lo});report.append(f'Trimmed tracked {name} to {a-lo} frames; anchor retained')
                     else:raise ValueError('Cut changes a tracking anchor or splits its shot; reselect the anchor or shorten the track')
                 continue

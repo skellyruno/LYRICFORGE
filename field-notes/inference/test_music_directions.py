@@ -44,3 +44,20 @@ def test_real_blended_render(tmp_path):
     v=next(s for s in probe['streams'] if s['codec_type']=='video')
     assert int(v['nb_frames'])==360 and abs(float(v['duration'])-12)<.034
     ff('-ss','3','-i',str(out),'-frames:v','1','music-direction-blend.jpg')
+
+def test_subsecond_tracking(tmp_path):
+    from test_tracked_graphic import footage
+    from studio_planar_track import track
+    import studio_tracked_graphic as graphic
+    path=tmp_path/'short.mp4';footage(path)
+    r=track(path,0,.4,[.16,.20,.58,.56],mode='perspective')
+    assert len(r['frames'])==12
+    layer=dict(at=0,length=12,region=[.16,.20,.58,.56],style='scene',mode='perspective',aspect='landscape',text='SKELL')
+    result=graphic.write_frames(path,tmp_path/'frames',layer,640,360)
+    assert result['frames']==12
+    assets={'source':dict(path=path,duration=2.,has_video=True,has_audio=False)}
+    import studio_sequence as seq
+    state=seq.initial(assets)
+    picture=graphic.preview_frame(state,assets,0,640,360)
+    _,rows,count,message=graphic.discover(state,assets,0,640,360,'surface',picture,12)
+    assert rows and count==12 and not message
