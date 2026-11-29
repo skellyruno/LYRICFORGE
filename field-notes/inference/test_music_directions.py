@@ -268,3 +268,35 @@ def test_narrative_lighting_guard():
     s=[dict(source=0,start=0,length=2,hold=0,performance='echo',flash=True,tone='recover')]
     assert n.annotate_visual(s,[dict(motion=rows)])=={'selective_light':1}
     assert s[0]['performance']=='hold' and s[0]['tone']=='none' and not s[0]['flash']
+
+def test_scratch_alignment_rejection_and_coverage():
+    import numpy as np
+    import studio_mv_alignment as a
+    rng=np.random.default_rng(34);reference=rng.normal(size=(600,5)).astype(np.float32)
+    match=a.align(reference,reference[73:233]+rng.normal(0,.08,(160,5)))
+    assert match and abs(match['offset']-73*a.HOP/a.RATE)<.001
+    assert a.align(reference,rng.normal(size=(160,5))) is None
+    repeated=np.tile(reference[:160],(4,1))
+    assert a.align(repeated,reference[:160]) is None
+    sources=[dict(path='a.mp4',duration=7,alignment=dict(offset=0)),dict(path='b.mp4',duration=8,alignment=dict(offset=4))]
+    cuts=[dict(start=0,end=12,strong=True)]
+    segments,passes=a.aligned_segments(cuts,sources)
+    assert len(segments)==2 and len(passes)==2
+    assert segments[0]['length']==7 and segments[1]['start']==3 and segments[1]['length']==5
+    assert segments[1]['song_start']==7 and not segments[1]['strong']
+    assert all(x['clock_locked'] and x['hold']==0 for x in segments)
+    import studio_mv_performance as p
+    assert sum(p.annotate(segments,sources,cuts).values())==2
+    with pytest.raises(ValueError,match='No verified'):a.aligned_segments(cuts,sources[:1])
+
+def test_real_scratch_features():
+    import numpy as np
+    import studio_mv_alignment as a
+    rng=np.random.default_rng(12);n=a.RATE*20
+    y=np.zeros(n,np.float32)
+    for hz in (90,230,510,1200,3000):
+        amp=np.repeat(rng.uniform(.02,.2,201),a.RATE//10)[:n]
+        y+=amp*np.sin(2*np.pi*hz*np.arange(n)/a.RATE)
+    pos=73*a.HOP;q=y[pos:pos+160*a.HOP]
+    match=a.align(a.features(y),a.features(q*.7+rng.normal(0,.003,len(q))))
+    assert match and abs(match['offset']-pos/a.RATE)<.051

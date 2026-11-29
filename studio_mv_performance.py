@@ -61,8 +61,8 @@ def synchronized_segments(cuts,source):
 
 def annotate(segments,sources,cuts):
     counts={'wide':0,'echo':0,'hold':0}
-    for segment,cut in zip(segments,cuts):
-        treatment=decision(sources[segment['source']].get('motion',[]),segment['start'],segment['length']-segment['hold'],accent=bool(cut.get('strong') or cut.get('flash')))
+    for segment in segments:
+        treatment=decision(sources[segment['source']].get('motion',[]),segment['start'],segment['length']-segment['hold'],accent=bool(segment.get('strong') or segment.get('flash')))
         segment['performance']=treatment;counts[treatment]+=1
     return counts
 

@@ -3293,7 +3293,7 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
         if timing not in ('grid','adaptive','narrative','vocal') or opening_direction not in ('auto',*mv_direction.PROFILES) or ending_direction not in ('auto',*mv_direction.PROFILES):raise ValueError('Invalid timing or section direction')
         if lowlight not in ('follow','off','auto'):raise ValueError('Invalid low-light setting')
         if audio_copy and endcard:raise ValueError('Audio copy requires the song duration; disable the additional end card')
-        if performance_mode not in ('off','motion') or source_clock not in ('montage','synchronized'):raise ValueError('Invalid performance or source clock')
+        if performance_mode not in ('off','motion') or source_clock not in ('montage','synchronized','scratch'):raise ValueError('Invalid performance or source clock')
         if source_clock=='synchronized' and len(footage)!=1:raise ValueError('Synchronized performance mode requires one already aligned video')
         emblem=mv_emblem.config(emblem_opening,emblem_accents,emblem_ending,emblem_ink,emblem_size,hex_color=emblem_hex)
         if len(emblem_assets or [])>4:raise ValueError('Choose up to four transparent PNG emblems')
@@ -3380,6 +3380,10 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
             else:
                 analysis["vocal_phrases"]=narrative.recognized_phrases(model,song,duration,cancel=lambda:check_cancel(job_id))
                 vocal_status="recognized_candidates" if analysis["vocal_phrases"] else "no_reliable_candidates"
+        scratch=opts.get("source_clock")=="scratch"
+        if scratch:
+            import studio_mv_alignment as alignment
+            reference_features=alignment.features(samples)
         del samples
         check_cancel(job_id)
         confidence = analysis.get("confidence", 1.0)
@@ -3396,12 +3400,23 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
             info = clips.probe_media(path)
             track = edit.activity_track(path, 0.0, min(info["duration"], 600.0), fps=1, w=64, h=36)
             sources.append({"path": path, "duration": info["duration"], "activity": [0.0] + [float(pt["level"]) for pt in track]})
+            if scratch and info.get("has_audio"):
+                common=alignment.media_clock(path)
+                if common is not None:
+                    try:
+                        scratch_audio=sa.decode_mono(path,rate=alignment.RATE,length=common,timeout=120)
+                    except (RuntimeError,OSError,subprocess.TimeoutExpired):
+                        scratch_audio=None
+                    if scratch_audio is not None:
+                        match=alignment.align(reference_features,alignment.features(scratch_audio))
+                        if match is not None:
+                            sources[-1].update(alignment=match,aligned_duration=min(common,len(scratch_audio)/alignment.RATE))
             if motion_enabled or rescue:
                 sources[-1]['motion']=performance.observe(path,min(info['duration'],duration if synchronized else 480.),cancel=lambda:check_cancel(job_id))
             check_cancel(job_id)
             with job_lock:
                 jobs[job_id].update(stage="mv_footage", progress=5 + round(15 * (n + 1) / len(footage)))
-        segments,passes=performance.synchronized_segments(cuts,sources[0]) if synchronized else mv_lib.pick_segments(cuts,sources)
+        segments,passes=alignment.aligned_segments(cuts,sources) if scratch else performance.synchronized_segments(cuts,sources[0]) if synchronized else mv_lib.pick_segments(cuts,sources)
         performance_counts=performance.annotate(segments,sources,cuts) if motion_enabled else {}
         if rescue:
             for segment in segments:segment["tone"]=performance.lowlight_grade(sources[segment["source"]].get("motion",[]))
@@ -3442,7 +3457,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                                 elapsed_seconds=round(time.monotonic() - started, 2),
                                 outputs={"video": file_url(project_id, "music_video.mp4"), "seconds": round(seconds, 1),
                                          "bpm": analysis["bpm"], "cuts": len(segments), "clips": len(footage),
-                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"confidence": confidence,
+                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"scratch_alignment":[{"clip":i+1,"match":source.get("alignment")} for i,source in enumerate(sources)] if scratch else [],"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"confidence": confidence,
                                          "warning": ("Local vocal model unavailable or no reliable phrases; acoustic narrative timing used." if timing=="vocal" and vocal_status!="recognized_candidates" else None) if narrative_mode else None if confidence >= beat.LOW_CONFIDENCE else
                                          "This song has no clear, steady beat, so the cuts follow a best-guess grid and may feel arbitrary. "
                                          "Music videos work best with a regular tempo."})

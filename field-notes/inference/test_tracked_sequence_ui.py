@@ -121,7 +121,8 @@ def test_music_direction_controls(tmp_path):
             page.locator('[name=timing]').select_option('narrative')
             assert page.locator('[name=timing]').input_value()=='narrative'
             page.locator('[name=performance_mode]').select_option('motion')
-            page.locator('[name=source_clock]').select_option('synchronized')
+            page.locator('[name=source_clock]').select_option('scratch')
+            assert page.locator('[name=source_clock]').input_value()=='scratch'
             page.locator('[name=lowlight]').select_option('auto')
             page.locator('[name=audio_copy]').check()
             page.locator('#mvCreative').screenshot(path='performance-creative-controls.png')

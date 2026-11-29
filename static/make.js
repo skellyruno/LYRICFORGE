@@ -36,7 +36,7 @@ const TABS = [
       { name: 'timing', label: 'Music timing', type: 'select', value: 'grid', options: [['grid','Beat grid'],['adaptive','Adaptive attack cues (beta)'],['narrative','Narrative — acoustic sections'],['vocal','Vocal phrases — local model (beta)']] },
       { name: 'performance_mode', label: 'Performance framing', type: 'select', value: 'off', options: [['off','Follow direction'],['motion','Protect motion / wide framing']] },
       { name: 'lowlight', label: 'Low-light recovery', type: 'select', value: 'follow', options: [['follow','Follow direction'],['off','Preserve original darkness'],['auto','Recover dark footage']] },
-      { name: 'source_clock', label: 'Source timing', type: 'select', value: 'montage', options: [['montage','Automatic montage'],['synchronized','One aligned performance — keep timing']] },
+      { name: 'source_clock', label: 'Source timing', type: 'select', value: 'montage', options: [['montage','Automatic montage'],['synchronized','One aligned performance — keep timing'],['scratch','Match recorded audio (beta)']] },
       { name: 'opening_direction', label: 'Opening direction', type: 'select', value: 'auto', options: MV_SECTIONS },
       { name: 'ending_direction', label: 'Ending direction', type: 'select', value: 'auto', options: MV_SECTIONS },
       { name: 'audio_copy', label: 'Copy original audio (AAC / ALAC / MP3)', type: 'check', value: false, hint: 'Preserves encoded soundtrack; no extra end card.' },
