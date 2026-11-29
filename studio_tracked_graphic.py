@@ -2,7 +2,7 @@
 import math
 from pathlib import Path
 
-STYLES = {'outline', 'target', 'title', 'decal', 'scene'}
+STYLES = {'outline', 'target', 'title', 'decal', 'scene', 'behind'}
 ASPECTS = {'landscape': (16,9), 'portrait': (9,16), 'square': (1,1)}
 
 
@@ -14,7 +14,7 @@ def config(layer):
     if min(x,y)<0 or min(w,h)<.10 or x+w>1.00000001 or y+h>1.00000001:
         raise ValueError('Tracking rectangle must fit inside the frame (minimum 10%)')
     style=layer.get('style','outline'); aspect=layer.get('aspect','landscape'); mode=layer.get('mode','similarity')
-    if style not in STYLES or aspect not in ASPECTS or mode not in ('similarity','perspective'):
+    if style not in STYLES or aspect not in ASPECTS or mode not in ('similarity','perspective','pose','hand'):
         raise ValueError('Unsupported tracked graphic setting')
     text=layer.get('text','')
     if not isinstance(text,str) or len(text)>48 or any(not 32<=ord(c)<=126 for c in text):
@@ -48,7 +48,11 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
     c=config(layer); a,b=ASPECTS[c['aspect']]
     if width*b!=height*a: raise ValueError('Match the export aspect to the tracked rectangle')
     if max(width,height)>1920: raise ValueError('Tracked graphics support up to 1080p output')
-    n=layer['length']; result=track(base,layer['at']/30,n/30,c['region'],mode=c['mode'],recover=c['style']=='scene',cancel=cancel)
+    n=layer['length']
+    if c['mode'] in ('pose','hand'):
+        from studio_performer import track as performer_track
+        result=performer_track(base,layer['at']/30,n/30,c['region'],mode=c['mode'],cancel=cancel)
+    else:result=track(base,layer['at']/30,n/30,c['region'],mode=c['mode'],recover=c['style'] in ('scene','behind'),cancel=cancel)
     if abs(result['fps']-30)>1e-5 or len(result['frames'])!=n or result['source_first_frame']!=layer['at']:
         raise RuntimeError('Tracking clock does not match sequence frames')
     x,y,w,h=c['region']; x0,y0,x1,y1=round(x*width),round(y*height),min(width-1,round((x+w)*width)),min(height-1,round((y+h)*height))
@@ -60,7 +64,7 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
         cv2.line(canvas,(cx,cy-radius//3),(cx,cy+radius//3),color,line,cv2.LINE_AA)
     elif c['style']=='outline':
         cv2.rectangle(canvas,(x0,y0),(x1,y1),color,line,cv2.LINE_AA)
-    if c['style'] in ('decal','scene'):
+    if c['style'] in ('decal','scene','behind'):
         label=c['text'] or 'SKELL';available=max(1,x1-x0-12)
         font=min(font,max(.18,available/max(1,cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,1,1)[0][0])))
         (tw,th),bl=cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,font,1)
@@ -79,9 +83,12 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
     # Keep temporary alpha frames bounded; fail cleanly if storage is exhausted.
     if shutil.disk_usage(folder).free<64*1024*1024:raise RuntimeError('Insufficient space for tracked graphics')
     scale=np.diag([width,height,1.]); inverse=np.diag([1/width,1/height,1.])
-    cap=None;reference=None;occluded=0
+    cap=None;reference=None;occluded=0;semantic_hidden=0;matte=None
     try:
-        if c['style']=='scene':
+        if c['style']=='behind':
+            from studio_performer import Performer,TemporalMatte
+            matte=TemporalMatte(Performer(mask=True))
+        if c['style'] in ('scene','behind'):
             from studio_scene_composite import composite
             cap=cv2.VideoCapture(str(base));cap.set(cv2.CAP_PROP_POS_FRAMES,layer['at'])
         for i,row in enumerate(result['frames']):
@@ -96,6 +103,11 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
                 if not row.get('visible',True):warped=np.zeros_like(canvas)
                 else:
                     warped,pixels=composite(reference,current,canvas,px);occluded+=pixels
+                    if matte is not None:
+                        foreground,coverage=matte.update(current)
+                        if coverage<.003:
+                            warped[:]=0;semantic_hidden+=1
+                        else:warped[:,:,3]=np.rint(warped[:,:,3]*(1-foreground)).astype(np.uint8)
             else:
                 warped=cv2.warpPerspective(canvas,px,(width,height),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT,borderValue=(0,0,0,0))
             if i%30==0 and shutil.disk_usage(folder).free<64*1024*1024:raise RuntimeError('Insufficient space for tracked graphics')
@@ -103,7 +115,7 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
     finally:
         if cap is not None:cap.release()
     visible=[r for r in result['frames'] if r.get('visible',True)]
-    return {'frames':n,'min_confidence':min(r['confidence'] for r in visible),'max_error_px':max(r['error_px'] for r in visible),'mode':c['mode'],'hidden_frames':result['hidden_frames'],'reacquisitions':result['reacquisitions'],'occluded_graphic_pixels':occluded}
+    return {'frames':n,'min_confidence':min(r['confidence'] for r in visible),'max_error_px':max(r['error_px'] for r in visible),'mode':c['mode'],'hidden_frames':result['hidden_frames'],'reacquisitions':result['reacquisitions'],'occluded_graphic_pixels':occluded,'semantic_hidden_frames':semantic_hidden}
 
 
 
@@ -181,7 +193,12 @@ def discover(state, assets, at, width, height, kind, image, length=30):
                         ok,jpg=cv2.imencode('.jpg',next_frame,[cv2.IMWRITE_JPEG_QUALITY,92])
                         if ok:following=jpg.tobytes()
             finally:cap.release()
-            candidates=propose(image,kind,following)
+            model=None
+            if kind in ('pose','hand'):
+                from studio_performer import Performer
+                model=Performer(body=kind=='pose',hands=kind=='hand')
+                candidates=[dict(region=r['region'],label='Body anchor' if kind=='pose' else 'Hand anchor',score=r['confidence'],features=int(r['valid'].sum())) for r in model.detect(first,kind)][:2]
+            else:candidates=propose(image,kind,following)
             if not candidates:return image,[],frames,'No suitable region was found in the reference frame'
             stable=[];deadline=time.monotonic()+15
             def cancel():
@@ -189,7 +206,11 @@ def discover(state, assets, at, width, height, kind, image, length=30):
             for candidate in candidates:
                 try:
                     cancel()
-                    result=track(clip,0,frames/30,candidate['region'],mode='perspective' if kind=='surface' else 'similarity',cancel=cancel)
+                    if model is not None:
+                        from studio_performer import track as performer_track
+                        result=performer_track(clip,0,frames/30,candidate['region'],mode=kind,model=model,cancel=cancel)
+                        if result['hidden_frames']:continue
+                    else:result=track(clip,0,frames/30,candidate['region'],mode='perspective' if kind=='surface' else 'similarity',cancel=cancel)
                     if abs(result['fps']-30)>1e-5 or len(result['frames'])!=frames:continue
                     stable.append({**candidate,'checked_frames':frames,'min_confidence':round(min(r['confidence'] for r in result['frames']),3),'max_error_px':round(max(r['error_px'] for r in result['frames']),3)})
                 except ValueError:continue

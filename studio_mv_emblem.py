@@ -51,8 +51,8 @@ def artwork(source,folder,width,height,settings=None):
     bbox=mark.getbbox()
     if not bbox:raise ValueError('Skelly emblem artwork is empty')
     mark=mark.crop(bbox)
-    edge=max(16,round(min(width,height)*{'small':.18,'medium':.27,'large':.38}[settings['size']]));mark.thumbnail((edge,edge),Image.Resampling.LANCZOS)
-    if settings['ink']=='white':
+    edge=max(16,round(min(width,height)*{'small':.18,'medium':.27,'large':.38}[settings.get('size','medium')]));mark.thumbnail((edge,edge),Image.Resampling.LANCZOS)
+    if settings.get('ink','white')=='white':
         alpha=mark.getchannel('A');mark=Image.new('RGBA',mark.size,(235,235,235,0));mark.putalpha(alpha)
     # Preserve the authored logo pixels; do not copy the reference emblem or
     # replace the artwork with a generated glyph.

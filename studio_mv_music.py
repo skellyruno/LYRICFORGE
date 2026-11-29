@@ -23,7 +23,7 @@ def cues(samples,rate=11025):
     norm=np.clip(flux/scale,0,3)
     score=norm@np.array([.45,.35,.20])
     # A short neighborhood contrast rejects sustained energy and noisy plateaus.
-    base=np.convolve(score,np.ones(17)/17,mode='same');salience=np.maximum(0,score-base)
+    span=min(17,len(score));base=np.convolve(score,np.ones(span)/span,mode='same');salience=np.maximum(0,score-base)
     threshold=max(.18,float(np.percentile(salience,88)))
     peaks=np.where((salience[1:-1]>=salience[:-2])&(salience[1:-1]>salience[2:])&(salience[1:-1]>=threshold))[0]+1
     selected=[];blocked=np.zeros(len(salience),dtype=bool)
