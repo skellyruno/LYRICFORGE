@@ -16,8 +16,10 @@ const AUDIO_ACCEPT = 'audio/*,video/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus,.mp4,
 const IMG_ACCEPT = 'image/png,image/jpeg,.png,.jpg,.jpeg';
 const VIDEO_ACCEPT = 'video/*,.mp4,.mov,.mkv,.webm,.m4v';
 
-const MV_DIRECTIONS = [['original','Original'],['golden','Golden Hour Cinema'],['noir','Underground Noir'],['clean','Clean Performance'],['kinetic','Kinetic Performance']];
+const MV_DIRECTIONS = [['original','Original'],['golden','Golden Hour Cinema'],['noir','Underground Noir'],['clean','Clean Performance'],['kinetic','Kinetic Performance'],['emerald','Emerald Grunge'],['daylight','Daylight Narrative']];
 const MV_OVERRIDES = [['auto','Follow blended direction'],['off','Off'],...MV_DIRECTIONS];
+const MV_SECTIONS=[['auto','Follow main mix'],...MV_DIRECTIONS];
+const MV_MARK=[['off','Off'],['card','Black emblem card'],['dissolve','Dissolve over footage']];
 const TABS = [
   { id: 'mv', title: 'Music video', endpoint: '/api/music-video', go: 'Make the music video',
     blurb: 'Mix two visual directions, then override camera, color and beat accents independently. Edits follow a steady beat grid; scene-aware depth effects remain in development.',
@@ -31,6 +33,12 @@ const TABS = [
       { name: 'camera', label: 'Camera punch-ins', type: 'select', value: 'auto', options: MV_OVERRIDES },
       { name: 'grade', label: 'Color grade', type: 'select', value: 'auto', options: MV_OVERRIDES },
       { name: 'accents', label: 'Beat accents', type: 'select', value: 'auto', options: MV_OVERRIDES },
+      { name: 'timing', label: 'Music timing', type: 'select', value: 'grid', options: [['grid','Beat grid'],['adaptive','Adaptive attack cues (beta)']] },
+      { name: 'opening_direction', label: 'Opening direction', type: 'select', value: 'auto', options: MV_SECTIONS },
+      { name: 'ending_direction', label: 'Ending direction', type: 'select', value: 'auto', options: MV_SECTIONS },
+      { name: 'emblem_opening', label: 'Skelly emblem · intro', type: 'select', value: 'off', options: MV_MARK },
+      { name: 'emblem_accents', label: 'Emblem · musical punctuation', type: 'select', value: 'off', options: [['off','Off'],['overlay','Soft overlay'],['insert','Short signature insert']] },
+      { name: 'emblem_ending', label: 'Emblem · outro', type: 'select', value: 'off', options: MV_MARK },
       ASPECT, RES,
       { name: 'title', label: 'Song title (optional)', type: 'text', max: 70 }, { name: 'artist', label: 'Artist (optional)', type: 'text', max: 60 },
       WATERMARK, ENDCARD] },
@@ -341,6 +349,7 @@ function fieldNode(field) {
   if (field.type === 'check') wrap.append(input, field.label);
   else wrap.append(ui().el('span', { text: field.label }), input);
   if (field.hint) wrap.append(ui().el('small', { text: field.hint }));
+  if (field.name.startsWith('emblem_')) wrap.classList.add('mv-emblem-field');
   wrap.ctl = input; return wrap;
 }
 
@@ -394,6 +403,10 @@ function paintTab(tab) {
     node.ctl.addEventListener('change', () => applyVisibility(tab));
   }
   const go = el('button', { type: 'button', class: 'primary-btn make-go', id: 'makeGo', text: tab.go, onclick: () => run(tab) });
+  if(tab.id==='mv'){
+    const at=tab.fields.findIndex(f=>f.name==='emblem_opening');
+    nodes.splice(at,0,el('div',{class:'mv-emblem-heading wide'},el('img',{src:'/static/skelly-skull.png',alt:'Skelly emblem'}),el('div',{},el('b',{text:'Skelly signature'}),el('small',{text:'Optional intro, musical inserts and closing mark. No repeated strobes.'}))));
+  }
   $('makeForm').replaceChildren(...nodes, go);
   restore(tab);
   applyVisibility(tab);

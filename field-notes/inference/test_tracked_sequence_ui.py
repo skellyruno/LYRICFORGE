@@ -109,6 +109,13 @@ def test_music_direction_controls(tmp_path):
             page.locator('[name=camera]').select_option('clean')
             page.locator('[name=grade]').select_option('auto')
             page.locator('[name=accents]').select_option('off')
+            page.locator('[name=timing]').select_option('adaptive')
+            page.locator('[name=opening_direction]').select_option('daylight')
+            page.locator('[name=ending_direction]').select_option('emerald')
+            page.locator('[name=emblem_opening]').select_option('card')
+            page.locator('[name=emblem_accents]').select_option('overlay')
+            page.locator('[name=emblem_ending]').select_option('dissolve')
+            assert page.locator('.mv-emblem-heading img').evaluate('(e)=>e.complete&&e.naturalWidth>0')
             assert page.locator('[name=direction_blend]').input_value()=='65'
             form.screenshot(path='music-direction-editor.png')
             page.set_viewport_size({'width':860,'height':720})

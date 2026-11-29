@@ -193,3 +193,7 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 .make-field.direction-mix{padding:10px 12px;border:1px solid #34493a;border-radius:9px;background:#111b14;gap:8px}
 .direction-mix input[type=range]{width:100%;accent-color:var(--accent);margin:0;cursor:pointer;min-height:24px}
 .direction-mix-value{color:#d8eadd;font-size:12px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}
+
+.mv-emblem-heading{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid #34493a;border-radius:9px;background:#111b14;color:#e0eee2}
+.mv-emblem-heading img{width:38px;height:38px;object-fit:contain;flex:none}.mv-emblem-heading div{display:flex;flex-direction:column;gap:4px;min-width:0}.mv-emblem-heading small{font-size:11px;color:#a5b9ab;font-weight:400}
+.mv-emblem-field{min-width:0}

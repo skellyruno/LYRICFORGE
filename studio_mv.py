@@ -70,7 +70,7 @@ def pick_segments(cuts: list[dict], sources: list[dict], seed: int = 7) -> tuple
         passes.setdefault(key, {"source": pick, "path": src["path"], "first": start})
         passes[key]["first"] = min(passes[key]["first"], start)
         segments.append({"pass": key, "source": pick, "start": round(start, 3), "length": round(length, 3), "hold": round(hold, 3),
-                         "flash": bool(cut.get("flash")), "strong": bool(cut.get("strong"))})
+                         "flash": bool(cut.get("flash")), "strong": bool(cut.get("strong")), "direction_settings":cut.get("direction_settings")})
         uses[pick] += 1
         last = pick
     return segments, [{"key": k, **v} for k, v in sorted(passes.items())]
@@ -78,7 +78,7 @@ def pick_segments(cuts: list[dict], sources: list[dict], seed: int = 7) -> tuple
 
 def build_mv_render(song: Path, segments: list[dict], passes: list[dict], out_w: int, out_h: int, fps: int, output: Path,
                     encode: list[str], *, duration: float, ass_name: str | None = None, seed: int = 7,
-                    script_name: str = "mv_graph.txt", direction: dict | None = None) -> tuple[list[str], str, float]:
+                    script_name: str = "mv_graph.txt", direction: dict | None = None, emblem_events=None, emblem_images=None) -> tuple[list[str], str, float]:
     """One FFmpeg pass: every cut trimmed from its footage, punched in on strong beats, white-flashed at the drops."""
     import studio_mv_direction as directions
     direction = direction or directions.resolve()
@@ -109,22 +109,29 @@ def build_mv_render(song: Path, segments: list[dict], passes: list[dict], out_w:
         chain = [f"trim=start={a:.3f}:end={a + seg['length'] - seg['hold']:.3f}", "setpts=PTS-STARTPTS"]
         if seg["hold"] > .02:
             chain.append(f"tpad=stop_mode=clone:stop_duration={seg['hold']:.3f}")
-        if legacy:zoom = 1.14 if seg["strong"] else (1.06 if rng.random() < .35 else 1.0)
-        else:zoom=1+settings['zoom'] if seg['strong'] else (1+settings['secondary_zoom'] if rng.random()<settings['punch'] else 1.0)
+        local=seg.get('direction_settings') or settings
+        use_legacy=legacy and not seg.get('direction_settings')
+        if use_legacy:zoom = 1.14 if seg["strong"] else (1.06 if rng.random() < .35 else 1.0)
+        else:zoom=1+local['zoom'] if seg['strong'] else (1+local['secondary_zoom'] if rng.random()<local['punch'] else 1.0)
         if zoom > 1.0:
             fx, fy = rng.random(), rng.random()
             chain.append(f"scale=iw*{zoom}:ih*{zoom},crop={out_w}:{out_h}:(iw-{out_w})*{fx:.2f}:(ih-{out_h})*{fy:.2f}")
         chain.append("setsar=1")  # zooming nudges the pixel aspect ratio and concat refuses mismatches
-        if not legacy:chain.extend(directions.filters(settings))
+        if not use_legacy:chain.extend(directions.filters(local))
         if seg["flash"]:
-            if legacy:chain.append("fade=t=in:st=0:d=0.09:color=white")
-            elif settings["accent"]>0:
-                chain.append(f"eq=brightness='{settings['accent']:.6f}*max(0,1-t/0.12)':eval=frame")
+            if use_legacy:chain.append("fade=t=in:st=0:d=0.09:color=white")
+            elif local["accent"]>0:
+                chain.append(f"eq=brightness='{local['accent']:.6f}*max(0,1-t/0.12)':eval=frame")
         parts.append(f"[r{n}_{j}]" + ",".join(chain) + f"[v{k}]")
         labels.append(f"[v{k}]")
     tail = ",ass=" + ass_name if ass_name else ""
     parts.append("".join(labels) + f"concat=n={len(segments)}:v=1:a=0[vc]")
-    parts.append(f"[vc]format=yuv420p{tail}[vout]")
+    if emblem_events:
+        from studio_mv_emblem import graph
+        parts.append(f"[vc]format=yuv420p{tail}[vmusic]")
+        last=graph(args,parts,'vmusic',emblem_events,emblem_images,fps,len(passes)+1)
+        parts.append(f"[{last}]format=yuv420p[vout]")
+    else:parts.append(f"[vc]format=yuv420p{tail}[vout]")
     args += [*edit.graph_file_args(script_name), "-map", "[vout]", "-map", "0:a", "-t", f"{duration:.3f}", "-r", str(fps), *encode,
              "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)]
     return args, ";".join(parts), duration

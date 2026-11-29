@@ -61,3 +61,58 @@ def test_subsecond_tracking(tmp_path):
     picture=graphic.preview_frame(state,assets,0,640,360)
     _,rows,count,message=graphic.discover(state,assets,0,640,360,'surface',picture,12)
     assert rows and count==12 and not message
+
+def test_new_directions_sections_and_cues():
+    from studio_mv_music import cues,sections,energy_boundaries
+    import numpy as np
+    rate=11025;y=np.zeros(rate*6,np.float32)
+    for t in (.5,1.5,2.5,3.5,4.5):
+        i=int(t*rate);x=np.arange(256)/rate;y[i:i+256]=np.sin(x*2*np.pi*100)*np.exp(-x*80)
+    events=cues(y)
+    assert all(any(abs(c['time']-t)<.05 for c in events) for t in (.5,1.5,2.5,3.5,4.5))
+    assert cues(np.zeros(rate*2,np.float32))==[]
+    a=grid();a['bpm']=120;a['cues']=events;a['energy_boundaries']=energy_boundaries(a)
+    profile=d.resolve('emerald','daylight',35)
+    cuts=d.plan(a,12,profile,timing='adaptive',opening='daylight',ending='noir')
+    assert cuts[0]['start']==0 and cuts[-1]['end']==12
+    assert all(x['end']==y['start'] for x,y in zip(cuts,cuts[1:]))
+    assert {c['section'] for c in cuts}=={'opening','body','ending'}
+    assert cuts[0]['direction_settings']==d.resolve('daylight')['settings']
+    assert cuts[-1]['direction_settings']==d.resolve('noir')['settings']
+
+def test_emblem_actual_render(tmp_path):
+    from pathlib import Path
+    from PIL import Image
+    import studio_mv_emblem as em
+    import numpy as np
+    def ff(*a):subprocess.run(['ffmpeg','-v','error','-y',*a],check=True)
+    source=tmp_path/'clip.mp4';song=tmp_path/'song.wav'
+    ff('-f','lavfi','-i','color=c=0x405070:s=320x180:r=30:d=16','-c:v','libx264','-threads','2',str(source))
+    ff('-f','lavfi','-i','sine=frequency=220:duration=12:sample_rate=48000',str(song))
+    profile=d.resolve('emerald','daylight',35,camera='off',grade='off',accents='off')
+    cuts=d.plan(grid(),12,profile)
+    settings=em.config('card','overlay','dissolve')
+    events=em.schedule(grid(),cuts,12,30,settings)
+    assert events[0]['at']==0 and events[-1]['at']+events[-1]['frames']==360
+    assert all(a['at']+a['frames']<=b['at'] for a,b in zip(events,events[1:]))
+    assert em.schedule(grid(),cuts,12,30,em.config())==[]
+    images=em.artwork(Path('static/skelly-skull.png').resolve(),tmp_path,320,180)
+    segments,passes=mv.pick_segments(cuts,[{'path':source,'duration':16.,'activity':[]}])
+    out=tmp_path/'emblem.mp4'
+    args,graph,_=mv.build_mv_render(song,segments,passes,320,180,30,out,['-c:v','libx264','-threads','2'],duration=12,script_name='mv_graph.txt',direction=profile,emblem_events=events,emblem_images=images)
+    (tmp_path/'mv_graph.txt').write_text(graph)
+    result=subprocess.run(args,cwd=tmp_path,capture_output=True,text=True,timeout=90)
+    assert result.returncode==0,result.stderr[-2000:]
+    probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(out)]))
+    v=next(s for s in probe['streams'] if s['codec_type']=='video')
+    assert int(v['nb_frames'])==360
+    def frame(t,name):
+        p=tmp_path/name;ff('-ss',str(t),'-i',str(out),'-frames:v','1',str(p))
+        return np.asarray(Image.open(p).convert('RGB'))
+    first=frame(.5,'first.png');body=frame(2,'body.png')
+    assert first[0:20,0:20].mean()<20 and body[0:20,0:20].mean()>40
+    assert first[65:115,135:185].std()>5
+    outro=frame(11.4,'outro.png')
+    Image.fromarray(np.concatenate([first,body,outro],axis=1)).save('music-emblem-proof.png')
+    import shutil
+    shutil.copyfile(out,'music-emblem-proof.mp4')

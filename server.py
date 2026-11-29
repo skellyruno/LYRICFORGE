@@ -39,6 +39,8 @@ import studio_edit as edit
 import studio_beat as beat
 import studio_mv as mv_lib
 import studio_mv_direction as mv_direction
+import studio_mv_music as mv_music
+import studio_mv_emblem as mv_emblem
 import studio_3d as scene3d
 import studio_motion as motion_lib
 import studio_tools as tools_lib
@@ -3282,8 +3284,13 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
                              resolution: str = Form("1080p"), title: str = Form(""), artist: str = Form(""),
                              watermark: bool = Form(True), endcard: bool = Form(False),
                              direction: str = Form("original"), direction_secondary: str = Form("original"),
-                             direction_blend: float = Form(0), camera: str = Form("auto"), grade: str = Form("auto"), accents: str = Form("auto")):
-    try:direction_profile=mv_direction.resolve(direction,direction_secondary,direction_blend,camera=camera,grade=grade,accents=accents)
+                             direction_blend: float = Form(0), camera: str = Form("auto"), grade: str = Form("auto"), accents: str = Form("auto"),
+                             timing: str = Form("grid"), opening_direction: str = Form("auto"), ending_direction: str = Form("auto"),
+                             emblem_opening: str = Form("off"), emblem_accents: str = Form("off"), emblem_ending: str = Form("off")):
+    try:
+        direction_profile=mv_direction.resolve(direction,direction_secondary,direction_blend,camera=camera,grade=grade,accents=accents)
+        if timing not in ('grid','adaptive') or opening_direction not in ('auto',*mv_direction.PROFILES) or ending_direction not in ('auto',*mv_direction.PROFILES):raise ValueError('Invalid timing or section direction')
+        emblem=mv_emblem.config(emblem_opening,emblem_accents,emblem_ending)
     except ValueError as exc:raise HTTPException(400,str(exc)) from exc
     if Path(song.filename or "").suffix.lower() not in DEMO_AUDIO_EXT:
         raise HTTPException(400, "Upload the song as an audio file (MP3, WAV, M4A...)")
@@ -3316,7 +3323,7 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
             files[f"clip{n}"] = dest
         opts = {**demo_options({"aspect": aspect, "resolution": resolution, "title": title, "watermark": watermark,
                                 "endcard": endcard}),
-                "intensity": intensity if intensity in (*beat.INTENSITY,"auto") else "medium", "artist": edit._clip_text(artist, 60), "direction":direction_profile}
+                "intensity": intensity if intensity in (*beat.INTENSITY,"auto") else "medium", "artist": edit._clip_text(artist, 60), "direction":direction_profile,"timing":timing,"opening_direction":opening_direction,"ending_direction":ending_direction,"emblem":emblem}
         project_id = demo_project("mv", opts["title"] or "Music video", files, {"options": opts})
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -3336,11 +3343,18 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         duration = min(clips.probe_media(song)["duration"], float(MV_MAX_SONG_SECONDS))
         with job_lock:
             jobs[job_id].update(stage="mv_analyze", progress=3)
-        analysis = beat.analyze(sa.decode_mono(song, rate=beat.RATE, length=duration), duration)
+        samples=sa.decode_mono(song, rate=beat.RATE, length=duration)
+        analysis = beat.analyze(samples,duration)
+        timing=opts.get("timing","grid")
+        emblem=opts.get("emblem") or mv_emblem.config()
+        if timing=="adaptive" or any(v!="off" for v in emblem.values()):
+            analysis["cues"]=mv_music.cues(samples)
+            analysis["energy_boundaries"]=mv_music.energy_boundaries(analysis)
+        del samples
         check_cancel(job_id)
         confidence = analysis.get("confidence", 1.0)
         direction_profile=opts.get("direction") or mv_direction.resolve()
-        cuts = mv_direction.plan(analysis,duration,direction_profile,opts["intensity"])
+        cuts = mv_direction.plan(analysis,duration,direction_profile,opts["intensity"],timing=timing,opening=opts.get("opening_direction","auto"),ending=opts.get("ending_direction","auto"))
         if not cuts:
             raise RuntimeError("Could not find a steady beat in that song. Beat-cut videos need a clear, regular tempo.")
         sources = []
@@ -3355,6 +3369,8 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         W, H = viz_lib.output_size(opts["aspect"], opts["resolution"])
         fps = 30
         brand, logo = load_brand(), brand_logo_path()
+        emblem_events=mv_emblem.schedule(analysis,cuts,duration,fps,emblem)
+        emblem_images=mv_emblem.artwork(STATIC/"skelly-skull.png",p,W,H) if emblem_events else None
         ass_name = None
         if opts["title"] or opts["artist"]:
             viz_lib.write_title_ass(p / "mv_title.ass", brand, W, H, opts["title"], opts["artist"] or brand["name"], duration)
@@ -3368,7 +3384,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         def build(codec: str, target: Path, script: str):
             return mv_lib.build_mv_render(song, segments, passes, W, H, fps, target,
                                           perf.encode_args(codec, settings["renderSpeed"], W, H, profile["threads"]),
-                                          duration=duration, ass_name=ass_name, script_name=script,direction=direction_profile)
+                                          duration=duration, ass_name=ass_name, script_name=script,direction=direction_profile,emblem_events=emblem_events,emblem_images=emblem_images)
         seconds = encode_graph(child, settings, p, build, temporary)
         temporary.replace(p / "music_video_raw.mp4")
         finish_child(child)
@@ -3379,7 +3395,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                                 elapsed_seconds=round(time.monotonic() - started, 2),
                                 outputs={"video": file_url(project_id, "music_video.mp4"), "seconds": round(seconds, 1),
                                          "bpm": analysis["bpm"], "cuts": len(segments), "clips": len(footage),
-                                         "intensity": opts["intensity"], "direction":direction_profile,"confidence": confidence,
+                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"cue_count":len(analysis.get("cues",[])),"confidence": confidence,
                                          "warning": None if confidence >= beat.LOW_CONFIDENCE else
                                          "This song has no clear, steady beat, so the cuts follow a best-guess grid and may feel arbitrary. "
                                          "Music videos work best with a regular tempo."})

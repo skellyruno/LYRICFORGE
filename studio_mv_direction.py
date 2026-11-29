@@ -6,6 +6,8 @@ PROFILES={
  'golden':dict(label='Golden Hour Cinema',pace=1.65,zoom=.075,secondary_zoom=.035,punch=.18,contrast=1.10,brightness=-.025,saturation=.88,red=.035,blue=-.055,accent=.025),
  'noir':dict(label='Underground Noir',pace=.75,zoom=.18,secondary_zoom=.08,punch=.55,contrast=1.19,brightness=-.035,saturation=.82,red=.025,blue=.045,accent=.075),
  'clean':dict(label='Clean Performance',pace=2.5,zoom=.035,secondary_zoom=.015,punch=.12,contrast=1.02,brightness=0.,saturation=1.,red=0.,blue=0.,accent=0.),
+ 'emerald':dict(label='Emerald Grunge',pace=.92,zoom=.12,secondary_zoom=.05,punch=.45,contrast=1.17,brightness=-.025,saturation=.86,red=-.035,blue=-.045,accent=.045),
+ 'daylight':dict(label='Daylight Narrative',pace=3.2,zoom=.025,secondary_zoom=.012,punch=.08,contrast=1.035,brightness=.012,saturation=1.02,red=.012,blue=-.008,accent=0.),
  'kinetic':dict(label='Kinetic Performance',pace=.55,zoom=.20,secondary_zoom=.10,punch=.65,contrast=1.08,brightness=0.,saturation=1.06,red=0.,blue=0.,accent=.06),
 }
 AXES={'camera':('zoom','secondary_zoom','punch'),'grade':('contrast','brightness','saturation','red','blue'),'accents':('accent',)}
@@ -25,9 +27,15 @@ def resolve(primary='original',secondary='original',blend=0,*,camera='auto',grad
     legacy=(primary==secondary=='original' or primary=='original' and blend==0 or secondary=='original' and blend==100) and camera==grade==accents=='auto'
     return {'primary':primary,'secondary':secondary,'blend':blend,'camera':camera,'grade':grade,'accents':accents,'legacy':legacy,'settings':settings}
 
-def plan(analysis,duration,profile,intensity='auto',fps=30):
+def plan(analysis,duration,profile,intensity='auto',fps=30,*,timing='grid',opening='auto',ending='auto'):
     import studio_beat as beat
-    if profile['legacy']:return beat.plan_cuts(analysis,duration,'medium' if intensity=='auto' else intensity)
+    if timing not in ('grid','adaptive') or opening not in ('auto',*PROFILES) or ending not in ('auto',*PROFILES):raise ValueError('Invalid music direction timing')
+    if profile['legacy'] and timing=='grid' and opening==ending=='auto':return beat.plan_cuts(analysis,duration,'medium' if intensity=='auto' else intensity)
+    from studio_mv_music import sections
+    intro_end,outro_start=sections(analysis,duration,fps)
+    intro=profile if opening=='auto' else resolve(opening)
+    outro=profile if ending=='auto' else resolve(ending)
+    switches=opening!='auto' or ending!='auto'
     beats=analysis.get('beats',[])
     if len(beats)<8:return []
     pace=profile['settings']['pace']
@@ -37,6 +45,14 @@ def plan(analysis,duration,profile,intensity='auto',fps=30):
     else:fast,slow=pace,pace*1.7
     total=round(duration*fps)
     grid=sorted(set([0,total]+[max(0,min(total,round(t*fps))) for t in beats]+[max(0,min(total,round((a+b)*fps/2))) for a,b in zip(beats,beats[1:])]))
+    if switches:grid=sorted(set(grid+[intro_end,outro_start]))
+    cue_map={}
+    if timing=='adaptive':
+        for cue in analysis.get('cues',[]):
+            frame=round(cue['time']*fps)
+            if cue['strength']>=.55 and 0<frame<total:
+                cue_map[frame]=max(cue_map.get(frame,0),cue['strength'])
+        grid=sorted(set(grid)|set(cue_map))
     period=(beats[-1]-beats[0])/(len(beats)-1)
     if period<=0:return []
     bars=analysis.get('bars',[]);energies=sorted(b['energy'] for b in bars);threshold=energies[len(energies)//2] if energies else .5
@@ -45,16 +61,24 @@ def plan(analysis,duration,profile,intensity='auto',fps=30):
         sec=at/fps
         energy=next((b['energy'] for b in bars if b['start']<=sec<b['end']),0.)
         loud=energy>=threshold
-        ideal=(fast if loud else slow)*period*fps+carry
+        active=intro if at<intro_end else outro if at>=outro_start else profile
+        current_pace=active['settings']['pace']
+        fast_now,slow_now=(current_pace,current_pace*1.7) if intensity=='auto' else (fast,slow)
+        ideal=(fast_now if loud else slow_now)*period*fps+carry
         candidates=[v for v in grid if v>=at+max(4,round(.15*fps))]
         if not candidates:
             if cuts:cuts[-1]['end']=total/fps
             break
-        end=min(candidates,key=lambda v:abs(v-(at+ideal)))
+        if switches:
+            boundary=intro_end if at<intro_end else outro_start if at<outro_start else total
+            candidates=[v for v in candidates if v<=boundary] or [boundary]
+        # Cues may improve a nearby cut, but never displace it far from the pacing target.
+        end=min(candidates,key=lambda v:abs(v-(at+ideal))-min(1.5,1.5*cue_map.get(v,0)))
+        if switches and 0<boundary-end<max(4,round(.15*fps)):end=boundary
         if total-end<max(4,round(.15*fps)):end=total
         carry=max(-period*fps/2,min(period*fps/2,ideal-(end-at)))
         strong=any(abs(sec-t)<=1/fps for i,t in enumerate(beats) if (i-analysis.get('downbeat',0))%4==0)
-        cuts.append({'start':at/fps,'end':end/fps,'strong':strong,'flash':loud and not prev_loud,'energy':energy,'beats':round((end-at)/fps/period,2)})
+        cuts.append({'start':at/fps,'end':end/fps,'strong':strong,'flash':loud and not prev_loud,'energy':energy,'beats':round((end-at)/fps/period,2),'direction_settings':active['settings'] if switches else None,'section':'opening' if at<intro_end else 'ending' if at>=outro_start else 'body'})
         prev_loud=loud;at=end
     return cuts
 

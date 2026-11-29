@@ -37,7 +37,7 @@ jobs:
       - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - run: python -m playwright install --with-deps chromium
       - run: python -m py_compile studio_planar_track.py studio_tracked_graphic.py studio_sequence.py studio_sequence_render.py studio_sequence_quality.py studio_sequence_api.py studio_tracking_discovery.py studio_scene_composite.py
-      - run: node --check static/autoclip.js && node --check static/make.js && python -m py_compile studio_mv.py studio_mv_direction.py server.py
+      - run: node --check static/autoclip.js && node --check static/make.js && python -m py_compile studio_mv.py studio_mv_direction.py studio_mv_music.py studio_mv_emblem.py server.py
       - run: python -m pytest -q field-notes/inference/test_planar_track.py field-notes/inference/test_tracked_graphic.py field-notes/inference/test_tracked_sequence_integration.py field-notes/inference/test_tracked_sequence_ui.py field-notes/inference/test_tracking_discovery.py field-notes/inference/test_scene_composite.py field-notes/inference/test_music_directions.py tests/test_studio_mv.py tests/test_studio_sequence.py tests/test_sequence_v4_render.py
       - uses: actions/upload-artifact@v4
         if: always()
@@ -53,5 +53,7 @@ jobs:
             music-direction-blend.jpg
             music-direction-editor.png
             music-direction-compact.png
+            music-emblem-proof.png
+            music-emblem-proof.mp4
             scene-stress-frame.jpg
           if-no-files-found: warn
