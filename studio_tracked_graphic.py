@@ -1,0 +1,78 @@
+"""Optional, bounded screen-space graphic compositing on the normalized sequence clock."""
+import math
+from pathlib import Path
+
+STYLES = {'outline', 'target', 'title'}
+ASPECTS = {'landscape': (16,9), 'portrait': (9,16), 'square': (1,1)}
+
+
+def config(layer):
+    region = layer.get('region')
+    if not isinstance(region, (list, tuple)) or len(region) != 4 or any(type(v) not in (int,float) or not math.isfinite(v) for v in region):
+        raise ValueError('Choose a finite normalized tracking rectangle')
+    x,y,w,h = region
+    if min(x,y)<0 or min(w,h)<.10 or x+w>1.00000001 or y+h>1.00000001:
+        raise ValueError('Tracking rectangle must fit inside the frame (minimum 10%)')
+    style=layer.get('style','outline'); aspect=layer.get('aspect','landscape'); mode=layer.get('mode','similarity')
+    if style not in STYLES or aspect not in ASPECTS or mode not in ('similarity','perspective'):
+        raise ValueError('Unsupported tracked graphic setting')
+    text=layer.get('text','')
+    if not isinstance(text,str) or len(text)>48 or any(not 32<=ord(c)<=126 for c in text):
+        raise ValueError('Use up to 48 printable ASCII characters for the graphic label')
+    return dict(region=list(region),style=style,aspect=aspect,mode=mode,text=text)
+
+
+def validate(state, layer):
+    config(layer)
+    at,n=layer['at'],layer['length']
+    if not 30<=n<=360: raise ValueError('Tracked graphics must last 1–12 seconds')
+    cursor=0
+    for piece in state['base']['pieces']:
+        end=cursor+piece['length']
+        if cursor<=at and at+n<=end:
+            break
+        cursor=end
+    else: raise ValueError('Tracked graphics cannot cross a picture cut')
+    if any(v['kind']=='visual' and v['at']<at+n and at<v['at']+v['length'] for v in state['layers']):
+        raise ValueError('Move the tracked graphic away from overlapping picture cutaways')
+
+
+def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
+    """Generate transparent PNG frames; tracking loss aborts before export publication."""
+    try:
+        import cv2
+        import numpy as np
+        from studio_planar_track import track
+    except ImportError as exc:
+        raise RuntimeError('Tracked graphics require optional OpenCV in the development runtime; ordinary exports are unchanged') from exc
+    c=config(layer); a,b=ASPECTS[c['aspect']]
+    if width*b!=height*a: raise ValueError('Match the export aspect to the tracked rectangle')
+    if max(width,height)>1920: raise ValueError('Tracked graphics support up to 1080p output')
+    n=layer['length']; result=track(base,layer['at']/30,n/30,c['region'],mode=c['mode'],cancel=cancel)
+    if abs(result['fps']-30)>1e-5 or len(result['frames'])!=n or result['source_first_frame']!=layer['at']:
+        raise RuntimeError('Tracking clock does not match sequence frames')
+    x,y,w,h=c['region']; x0,y0,x1,y1=round(x*width),round(y*height),min(width-1,round((x+w)*width)),min(height-1,round((y+h)*height))
+    canvas=np.zeros((height,width,4),np.uint8); color=(235,230,90,255); line=max(2,round(min(width,height)/300)); font=max(.45,min(width,height)/1050)
+    if c['style']=='target':
+        cx,cy=(x0+x1)//2,(y0+y1)//2; radius=max(5,min(x1-x0,y1-y0)//3)
+        cv2.circle(canvas,(cx,cy),radius,color,line,cv2.LINE_AA)
+        cv2.line(canvas,(cx-radius//3,cy),(cx+radius//3,cy),color,line,cv2.LINE_AA)
+        cv2.line(canvas,(cx,cy-radius//3),(cx,cy+radius//3),color,line,cv2.LINE_AA)
+    elif c['style']=='outline':
+        cv2.rectangle(canvas,(x0,y0),(x1,y1),color,line,cv2.LINE_AA)
+    if c['text'] or c['style']=='title':
+        label=c['text'] or 'TRACKED'; (tw,th),bl=cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,font,line)
+        if tw+16>width: raise ValueError('Graphic label too wide for this export')
+        tx=min(x0,width-tw-16); ty=max(th+12,min(y0-7,height-bl-8))
+        cv2.rectangle(canvas,(tx,ty-th-8),(tx+tw+14,ty+bl+5),(18,18,18,230),-1)
+        cv2.putText(canvas,label,(tx+7,ty),cv2.FONT_HERSHEY_SIMPLEX,font,color,line,cv2.LINE_AA)
+    folder=Path(folder); folder.mkdir()
+    scale=np.diag([width,height,1.]); inverse=np.diag([1/width,1/height,1.])
+    for i,row in enumerate(result['frames']):
+        cancel(); m=np.array(row['matrix'],dtype=float)
+        if m.shape==(2,3):m=np.vstack([m,[0,0,1]])
+        if m.shape!=(3,3) or not np.isfinite(m).all():raise RuntimeError('Invalid track transform')
+        px=scale@m@inverse
+        warped=cv2.warpPerspective(canvas,px,(width,height),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT,borderValue=(0,0,0,0))
+        if not cv2.imwrite(str(folder/f'{i:04d}.png'),warped,[cv2.IMWRITE_PNG_COMPRESSION,1]):raise RuntimeError('Could not write tracked graphic frame')
+    return {'frames':n,'min_confidence':min(r['confidence'] for r in result['frames']),'max_error_px':max(r['error_px'] for r in result['frames']),'mode':c['mode']}

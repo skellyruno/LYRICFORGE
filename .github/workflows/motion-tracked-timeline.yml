@@ -1,0 +1,28 @@
+name: Tracked timeline development tests
+on:
+  pull_request:
+    paths:
+      - 'studio_tracked_graphic.py'
+      - 'studio_planar_track.py'
+      - 'studio_sequence*.py'
+      - 'static/autoclip.js'
+      - 'static/index.html'
+      - 'field-notes/inference/test_tracked_graphic.py'
+      - '.github/workflows/motion-tracked-timeline.yml'
+  workflow_dispatch:
+concurrency:
+  group: tracked-timeline-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  tracked:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy opencv-python-headless pytest
+      - run: python -m pytest -q field-notes/inference/test_planar_track.py field-notes/inference/test_tracked_graphic.py
+      - run: python -m py_compile studio_planar_track.py studio_tracked_graphic.py studio_sequence.py studio_sequence_render.py studio_sequence_quality.py
+      - run: node --check static/autoclip.js
