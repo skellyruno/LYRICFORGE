@@ -15,6 +15,8 @@ on:
       - 'studio_scene_composite.py'
       - 'field-notes/inference/test_scene_composite.py'
       - 'field-notes/inference/test_surreal.py'
+      - 'field-notes/inference/test_scene_v16.py'
+      - 'field-notes/inference/test_scene_render_v16.py'
       - 'studio_tracking_discovery.py'
       - 'field-notes/inference/test_tracking_discovery.py'
       - 'studio_sequence*.py'
@@ -52,7 +54,7 @@ jobs:
       - if: always() && !cancelled()
         run: node --check static/autoclip.js && node --check static/make.js && python -m py_compile studio_mv.py studio_mv_direction.py studio_mv_music.py studio_mv_emblem.py studio_performer.py studio_performer_continuity.py studio_performer_models.py server.py
       - if: always() && !cancelled()
-        run: python -m pytest -q field-notes/inference/test_surreal.py field-notes/inference/test_planar_track.py field-notes/inference/test_tracked_graphic.py field-notes/inference/test_tracked_sequence_integration.py field-notes/inference/test_tracked_sequence_ui.py field-notes/inference/test_tracking_discovery.py field-notes/inference/test_scene_composite.py field-notes/inference/test_music_directions.py field-notes/inference/test_performer_models.py tests/test_studio_mv.py tests/test_studio_sequence.py tests/test_sequence_v4_render.py tests/test_make_api.py::test_music_video_custom_emblems_and_aligned_audio_over_http tests/test_make_api.py::test_ab_upload_is_independent_of_music_video_emblems
+        run: python -m pytest -q field-notes/inference/test_scene_v16.py field-notes/inference/test_scene_render_v16.py field-notes/inference/test_surreal.py field-notes/inference/test_planar_track.py field-notes/inference/test_tracked_graphic.py field-notes/inference/test_tracked_sequence_integration.py field-notes/inference/test_tracked_sequence_ui.py field-notes/inference/test_tracking_discovery.py field-notes/inference/test_scene_composite.py field-notes/inference/test_music_directions.py field-notes/inference/test_performer_models.py tests/test_studio_mv.py tests/test_studio_sequence.py tests/test_sequence_v4_render.py tests/test_make_api.py::test_music_video_custom_emblems_and_aligned_audio_over_http tests/test_make_api.py::test_ab_upload_is_independent_of_music_video_emblems
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -138,7 +140,7 @@ jobs:
           & $exe.FullName -version
           & $probe.FullName -version
       - run: python -m pip install numpy opencv-python-headless pytest Pillow psutil
-      - run: python -m pytest -q field-notes/inference/test_music_directions.py field-notes/inference/test_surreal.py -k "test_radial_and_occlusion or test_invalid_and_warp or test_gate_fails_closed or native_1080p_clock_and_copy or performance_source_clock_and_decisions or custom_emblem_upload_and_rotation or lowlight_and_coalesce"
+      - run: python -m pytest -q field-notes/inference/test_music_directions.py field-notes/inference/test_surreal.py field-notes/inference/test_scene_v16.py field-notes/inference/test_scene_render_v16.py -k "test_scene_recipe_atomic_and_audio or test_selected_history_and_missing or test_depth_layer_and_ground or test_memory_geometry_and_ambiguity or test_story_clock or test_complete_subject_and_depth_visibility or test_radial_and_occlusion or test_invalid_and_warp or test_gate_fails_closed or native_1080p_clock_and_copy or performance_source_clock_and_decisions or custom_emblem_upload_and_rotation or lowlight_and_coalesce"
       - uses: actions/upload-artifact@v4
         if: success()
         with:

@@ -1,0 +1,117 @@
+"""Explicit, opt-in scene-recipe export. Not wired into the editor or presets.
+Local CFR sources only, bounded preview render, atomic publication after validation.
+"""
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import cv2 as cv
+import numpy as np
+from studio_mv_scene import story_plan, place_layer, title_asset, DepthPlacement, SelectedMatte
+from studio_mv_surreal import radial, selected_subject, warp_environment
+
+
+def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None, cancel=lambda:None):
+    fps=recipe['fps'];total=recipe['frames'];w,h=recipe['size']
+    if type(fps) is not int or fps not in (24,25,30) or type(total) is not int or not 1<=total<=30*fps:raise ValueError('Scene preview must contain 1 frame to 30 seconds at 24/25/30fps')
+    if any(type(x) is not int or x%2 or not 16<=x<=1920 for x in (w,h)):raise ValueError('Invalid even preview dimensions')
+    sources=recipe['sources'];layers=recipe.get('layers',{})
+    if not isinstance(sources,dict) or not 1<=len(sources)<=12 or not isinstance(layers,dict) or set(layers)-set(sources):raise ValueError('Invalid scene sources')
+    plan=story_plan(total,recipe.get('opening'),recipe.get('ending'),recipe['performance'],recipe.get('inserts',[]))
+    if len(plan)>32 or any(row[2] not in sources for row in plan):raise ValueError('Unknown or excessive story intervals')
+    output=Path(output).resolve();paths={k:Path(v).resolve(strict=True) for k,v in sources.items()}
+    if output.suffix.lower()!='.mp4' or output in paths.values():raise ValueError('Use a separate MP4 output')
+    if any(not isinstance(v,dict) for v in layers.values()):raise ValueError('Invalid scene layer configuration')
+    asset_paths={k:Path(v['asset']).resolve(strict=True) for k,v in layers.items() if 'asset' in v}
+    plate_paths={k:Path(v['plate']).resolve(strict=True) for k,v in layers.items() if 'plate' in v}
+    if output in asset_paths.values() or output in plate_paths.values():raise ValueError('Output would overwrite an asset')
+    assets={k:cv.imread(str(v),cv.IMREAD_UNCHANGED) for k,v in asset_paths.items()};plates={k:cv.imread(str(v),cv.IMREAD_COLOR) for k,v in plate_paths.items()}
+    for name,cfg in layers.items():
+        if not isinstance(cfg,dict) or cfg.get('mode') not in ('projection','radial','warp'):raise ValueError('Unknown scene layer')
+        if cfg['mode']=='projection':
+            art=assets.get(name)
+            if art is None or art.ndim!=3 or art.shape[2]!=4 or art.dtype!=np.uint8 or max(art.shape[:2])>4096 or not np.any(art[:,:,3]):raise ValueError('Projection needs a valid transparent image')
+            if cfg.get('title','off') not in ('off','reveal','hide'):raise ValueError('Unknown title animation')
+        if cfg['mode']=='radial' and (name not in plates or plates[name] is None or plates[name].shape[:2]!=(h,w)):raise ValueError('Radial plate must match output dimensions')
+    audio=recipe.get('audio');audio=Path(audio).resolve(strict=True) if audio else None
+    if audio==output:raise ValueError('Output would overwrite audio')
+    duration=total/fps
+    if audio:
+        probe=subprocess.run(['ffprobe','-v','error','-select_streams','a:0','-show_entries','stream=codec_name,duration','-of','json',str(audio)],capture_output=True,check=True,timeout=30)
+        try:
+            stream=json.loads(probe.stdout)['streams'][0];audio_seconds=float(stream['duration'])
+            if stream['codec_name'] not in ('aac','alac','mp3'):raise ValueError('Incompatible audio codec')
+        except (ValueError,KeyError,IndexError,TypeError):raise ValueError('Cannot verify audio duration') from None
+        if not math.isfinite(audio_seconds) or audio_seconds+1e-6<duration:raise ValueError('Audio does not cover the scene clock')
+    written=0;report=[];depth_model=None;performer=None
+    def check_video(path):
+        info=json.loads(subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=avg_frame_rate,r_frame_rate,width,height','-of','json',str(path)],capture_output=True,check=True,timeout=30).stdout)
+        from fractions import Fraction
+        try:s=info['streams'][0];rates=[Fraction(s[k]) for k in ('avg_frame_rate','r_frame_rate')]
+        except (KeyError,IndexError,ZeroDivisionError,ValueError):raise ValueError('Unusable source clock') from None
+        if any(abs(float(rate)-fps)>.001 for rate in rates) or (s['width'],s['height'])!=(w,h):raise ValueError('Normalize source dimensions and CFR clock before scene rendering')
+    for path in paths.values():check_video(path)
+    with tempfile.TemporaryDirectory(prefix='.motion-scene-',dir=output.parent) as td:
+        temp=Path(td)/'picture.mp4';log=Path(td)/'encoder.log'
+        with log.open('wb') as err:
+            proc=subprocess.Popen(['ffmpeg','-v','error','-nostdin','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{w}x{h}','-r',str(fps),'-i','pipe:0','-an','-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',str(temp)],stdin=subprocess.PIPE,stderr=err,stdout=subprocess.DEVNULL)
+            try:
+                for at,n,name,start in plan:
+                    cancel();cfg=layers.get(name,{});mode=cfg.get('mode');cap=cv.VideoCapture(str(paths[name]));stats={'source':name,'frames':n,'mode':mode or 'original','visibility':[]}
+                    try:
+                        if not cap.isOpened() or not cap.set(cv.CAP_PROP_POS_FRAMES,start):raise ValueError('Cannot seek scene source')
+                        if int(round(cap.get(cv.CAP_PROP_POS_FRAMES)))!=start:raise ValueError('Scene source seek mismatch')
+                        depth=None;placement=None;matte=None
+                        if mode=='projection' and 'depth_anchor' in cfg:
+                            from studio_scene_depth import RelativeDepth,TemporalDepth
+                            if depth_model is None:depth_model=depth_factory() if depth_factory else RelativeDepth()
+                            depth=TemporalDepth(depth_model);placement=DepthPlacement()
+                        if mode=='radial':
+                            from studio_performer import Performer,choose
+                            if performer is None:performer=performer_factory() if performer_factory else Performer(body=True)
+                            matte=SelectedMatte(require_complete=cfg.get('require_complete',True));region=cfg['region']
+                        for j in range(n):
+                            cancel();ok,frame=cap.read()
+                            if not ok or frame.shape!=(h,w,3) or int(round(cap.get(cv.CAP_PROP_POS_FRAMES)))!=start+j+1:raise ValueError('Incomplete scene footage')
+                            t=j/max(1,n-1);result=frame
+                            if mode=='projection':
+                                art=assets[name];occ=None
+                                if depth is not None:
+                                    d,info=depth.update(frame)
+                                    if info['cut']:raise ValueError('Depth shot contains a picture cut')
+                                    _,visible,occ=placement.update(frame,d,cfg['depth_anchor'],art,cfg['quad']);stats['visibility'].append(visible['visible_ink'])
+                                title=cfg.get('title','off')
+                                if title!='off':art=title_asset(art,t if title=='reveal' else 1-t)
+                                result=place_layer(frame,art,cfg['quad'],foreground=occ,shadow=cfg.get('shadow',0.),reflection=cfg.get('reflection',0.))
+                            elif mode=='radial':
+                                row=choose(performer.detect(frame,'pose'),region);alpha=selected_subject(frame,row);alpha,_=matte.update(frame,alpha);region=row['region']
+                                bg=warp_environment(plates[name],cfg.get('warp',0.),t*2*math.pi)
+                                result=radial(bg,frame,alpha,copies=cfg.get('copies',6),radius=cfg.get('radius',.2),height=cfg.get('height',.3),phase=t*cfg.get('rotation',.4),light=cfg.get('light',0.))
+                            elif mode=='warp':result=warp_environment(frame,cfg.get('amount',.10),t*2*math.pi)
+                            proc.stdin.write(np.ascontiguousarray(result).tobytes());written+=1
+                    finally:cap.release()
+                    values=stats.pop('visibility')
+                    if values:stats.update(min_visible=min(values),max_visible=max(values))
+                    report.append(stats)
+                proc.stdin.close()
+                if proc.wait(timeout=120) or written!=total:raise RuntimeError('Scene encoder did not finish')
+            finally:
+                if proc.poll() is None:proc.kill();proc.wait()
+                if proc.stdin and not proc.stdin.closed:proc.stdin.close()
+        if audio:
+            muxed=Path(td)/'muxed.mp4'
+            subprocess.run(['ffmpeg','-v','error','-nostdin','-y','-i',str(temp),'-i',str(audio),'-map','0:v:0','-map','1:a:0','-c','copy','-t',f'{duration:.6f}','-movflags','+faststart',str(muxed)],capture_output=True,check=True,timeout=120)
+            temp=muxed
+        probe=json.loads(subprocess.run(['ffprobe','-v','error','-count_frames','-select_streams','v:0','-show_entries','stream=nb_read_frames,width,height','-of','json',str(temp)],capture_output=True,check=True,timeout=120).stdout)['streams'][0]
+        if int(probe['nb_read_frames'])!=total or (probe['width'],probe['height'])!=(w,h):raise RuntimeError('Export frame validation failed')
+        subprocess.run(['ffmpeg','-v','error','-xerror','-nostdin','-i',str(temp),'-f','null','-'],capture_output=True,check=True,timeout=120)
+        cancel();os.replace(temp,output)
+    return {'frames':written,'fps':fps,'seconds':duration,'audio_copy':bool(audio),'shots':report}
+
+
+if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('recipe',type=Path);parser.add_argument('output',type=Path);args=parser.parse_args()
+    print(json.dumps(render_recipe(json.loads(args.recipe.read_text(encoding='utf-8')),args.output),indent=2))
