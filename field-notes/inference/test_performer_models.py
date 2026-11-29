@@ -53,3 +53,17 @@ def test_pose_transform_geometry(tmp_path):
     assert len(r['frames'])==15 and r['hidden_frames']==0
     assert r['frames'][-1]['matrix'][0][2]*320==pytest.approx(28,abs=.1)
     assert len(r['frames'][-1]['landmarks'])==33
+
+def test_crop_propagation():
+    from studio_performer_continuity import propagate
+    rng=np.random.default_rng(20);a=rng.integers(0,255,(180,320,3),dtype=np.uint8);a=cv2.GaussianBlur(a,(5,5),.8)
+    b=cv2.warpAffine(a,np.float32([[1,0,4],[0,1,2]]),(320,180));row={'region':[.2,.2,.6,.6],'crop':np.array([70.,40.,230.,140.,150.,100.,150.,40.,150.,55.,150.,20.,.9])}
+    q=propagate(a,b,row);assert q is not None;assert np.max(np.abs(q[:-1]-row['crop'][:-1]-np.tile([4,2],6)))<1
+    assert propagate(a,np.zeros_like(a),row) is None
+
+def test_matte_cut():
+    class Fake:
+        cv=cv2
+        def probability(self,frame):return (frame[:,:,0]>100).astype(np.float32)*.6
+    t=TemporalMatte(Fake());a=np.full((180,320,3),240,np.uint8);b=np.zeros_like(a)
+    t.update(a);m,c=t.update(b);assert not m.any() and c==0

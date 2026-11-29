@@ -3350,6 +3350,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         if timing=="adaptive" or any(emblem.get(k,"off")!="off" for k in ("opening","punctuation","ending")):
             analysis["cues"]=mv_music.cues(samples)
             analysis["energy_boundaries"]=mv_music.energy_boundaries(analysis)
+        if timing=="adaptive":analysis["phrase_candidates"]=mv_music.phrase_candidates(samples,analysis)
         del samples
         check_cancel(job_id)
         confidence = analysis.get("confidence", 1.0)
@@ -3395,7 +3396,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                                 elapsed_seconds=round(time.monotonic() - started, 2),
                                 outputs={"video": file_url(project_id, "music_video.mp4"), "seconds": round(seconds, 1),
                                          "bpm": analysis["bpm"], "cuts": len(segments), "clips": len(footage),
-                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"cue_count":len(analysis.get("cues",[])),"confidence": confidence,
+                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"confidence": confidence,
                                          "warning": None if confidence >= beat.LOW_CONFIDENCE else
                                          "This song has no clear, steady beat, so the cuts follow a best-guess grid and may feel arbitrary. "
                                          "Music videos work best with a regular tempo."})

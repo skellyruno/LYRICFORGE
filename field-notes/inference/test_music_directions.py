@@ -128,3 +128,10 @@ def test_late_signature_schedule_and_calibrated_strength():
     assert events[0]['at']==102 and events[0]['mode']=='reveal'
     assert all(x['at']+x['frames']<=y['at'] for x,y in zip(events,events[1:]))
     assert all(y['at']-x['at']>=180 for x,y in zip([e for e in events if e['role']=='accent'],[e for e in events if e['role']=='accent'][1:]))
+
+def test_phrase_change():
+    import numpy as np
+    from studio_mv_music import phrase_candidates
+    rate=11025;t=np.arange(rate*24)/rate;y=np.sin(2*np.pi*90*t)*.3;y[rate*12:]=np.sin(2*np.pi*1500*t[rate*12:])*.3
+    a={'bars':[{'start':i,'end':i+2} for i in range(0,24,2)]}
+    assert any(abs(x['time']-12)<=2 for x in phrase_candidates(y,a));assert phrase_candidates(np.zeros_like(y),a)==[]

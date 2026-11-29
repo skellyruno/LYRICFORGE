@@ -48,6 +48,10 @@ def sections(analysis,duration,fps=30):
     for i,target in enumerate(boundaries):
         candidates=[round(b['start']*fps) for b in bars if abs(b['start']*fps-target)<=fps*.75 and 0<b['start']*fps<total]
         if candidates:boundaries[i]=min(candidates,key=lambda v:abs(v-target))
+        # Prefer an independently measured arrangement boundary near the
+        # default bookend, never invent a verse/chorus label.
+        changes=[c for c in analysis.get('phrase_candidates',[]) if abs(c['time']*fps-target)<=fps*1.5 and 0<c['time']*fps<total]
+        if changes:boundaries[i]=round(max(changes,key=lambda c:c['strength']-.1*abs(c['time']*fps-target)/fps)['time']*fps)
     if not 0<boundaries[0]<boundaries[1]<total:return (total//4,total-total//4)
     return tuple(boundaries)
 
@@ -59,3 +63,26 @@ def energy_boundaries(analysis):
         after=(bars[i]['energy']+bars[i+1]['energy'])/2
         if abs(after-before)>=.20:out.append({'time':bars[i]['start'],'change':round(after-before,3)})
     return out
+
+def phrase_candidates(samples,analysis,rate=11025):
+    """Bar-aligned arrangement changes, not lyric or verse/chorus labels."""
+    y=np.asarray(samples,dtype=np.float32)
+    bars=analysis.get('bars',[])
+    if len(bars)<5 or len(y)>rate*481 or not np.isfinite(y).all():return []
+    bands=((25,180),(180,500),(500,2000),(2000,5000))
+    freq=np.fft.rfftfreq(512,1/rate);win=np.hanning(512);features=[]
+    for bar in bars:
+        a,b=max(0,round(bar['start']*rate)),min(len(y),round(bar['end']*rate))
+        if b-a<512:features.append(np.zeros(5));continue
+        starts=np.arange(a,b-511,256)
+        spec=np.abs(np.fft.rfft(y[starts[:,None]+np.arange(512)]*win,axis=1))**2
+        power=np.array([spec[:,(freq>=lo)&(freq<hi)].mean() for lo,hi in bands])
+        features.append(np.r_[np.log1p(100*np.sqrt(power/(power.sum()+1e-12))),np.log1p(100*np.sqrt(np.mean(y[a:b]**2)))])
+    f=np.asarray(features);spread=np.maximum(.25,np.percentile(f,90,axis=0)-np.percentile(f,10,axis=0));f=f/spread
+    score=np.zeros(len(f))
+    for i in range(2,len(f)-1):score[i]=np.linalg.norm(f[i:i+2].mean(0)-f[i-2:i].mean(0))/np.sqrt(f.shape[1])
+    threshold=max(.28,float(np.percentile(score,80)));chosen=[]
+    for i in sorted(range(2,len(f)-1),key=lambda i:(-score[i],i)):
+        if score[i]<threshold or any(abs(i-j)<2 for j in chosen):continue
+        chosen.append(i)
+    return [{'time':bars[i]['start'],'strength':round(float(score[i]),3),'kind':'arrangement_change'} for i in sorted(chosen)]
