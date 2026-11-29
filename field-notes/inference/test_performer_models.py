@@ -8,12 +8,20 @@ def test_pinned_pack():
     root=Path('performer-models')
     if not root.is_dir():pytest.skip('Optional pinned performer pack not installed')
     for key in MODELS:assert verify(root,key).is_file()
-    model=Performer(root,body=True,hands=True,mask=True)
+
+@pytest.mark.parametrize('kind,keys',[('pose',('person','pose')),('hand',('palm','hand')),('mask',('mask',))])
+def test_real_model_inference(kind,keys):
+    root=Path('performer-models')
+    for key in keys:
+        if not (root/MODELS[key]['name']).is_file():pytest.skip('Optional model unavailable: '+key)
+        verify(root,key)
+    model=Performer(root,body=kind=='pose',hands=kind=='hand',mask=kind=='mask')
     blank=np.zeros((180,320,3),np.uint8)
-    assert model.detect(blank,'pose')==[] and model.detect(blank,'hand')==[]
-    p=model.probability(blank);assert p.shape==(180,320) and np.isfinite(p).all() and p.max()<=1
-    matte,coverage=TemporalMatte(model).update(blank)
-    assert matte.shape==p.shape and coverage<.02
+    if kind!='mask':assert model.detect(blank,kind)==[]
+    else:
+        p=model.probability(blank);assert p.shape==(180,320) and np.isfinite(p).all() and p.max()<=1
+        matte,coverage=TemporalMatte(model).update(blank)
+        assert matte.shape==p.shape and coverage<.02
 
 def test_temporal_matte_and_association(tmp_path):
     from studio_performer import choose,overlap
