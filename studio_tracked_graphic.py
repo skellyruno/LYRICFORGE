@@ -76,3 +76,27 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
         warped=cv2.warpPerspective(canvas,px,(width,height),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT,borderValue=(0,0,0,0))
         if not cv2.imwrite(str(folder/f'{i:04d}.png'),warped,[cv2.IMWRITE_PNG_COMPRESSION,1]):raise RuntimeError('Could not write tracked graphic frame')
     return {'frames':n,'min_confidence':min(r['confidence'] for r in result['frames']),'max_error_px':max(r['error_px'] for r in result['frames']),'mode':c['mode']}
+
+
+def preview_source(state, at):
+    """Resolve the current sequence picture to an internal asset ID and source frame."""
+    if type(at) is not int or not 0<=at<state['base']['frames']:raise ValueError('Choose a frame inside the sequence')
+    cursor=0
+    for p in state['base']['pieces']:
+        if cursor<=at<cursor+p['length']:
+            return p['asset'],p['start']+at-cursor
+        cursor+=p['length']
+    raise ValueError('Frame is outside the sequence')
+
+
+def preview_frame(state, assets, at, width, height):
+    """Return a bounded JPEG reference frame. VFR source seeks are approximate."""
+    import subprocess, os
+    asset, frame=preview_source(state,at); path=Path(assets[asset]['path'])
+    if not path.is_file() or path.is_symlink():raise ValueError('Missing picture asset')
+    # Fit exactly the same canvas aspect as the sequence export. No OpenCV required.
+    factor=min(1,960/max(width,height)); w=max(2,round(width*factor/2)*2); h=max(2,round(height*factor/2)*2)
+    vf=f'scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1'
+    result=subprocess.run(['ffmpeg','-hide_banner','-nostdin','-v','error','-ss',f'{frame/30:.9f}','-i',str(path.resolve()),'-map','0:v:0','-frames:v','1','-vf',vf,'-c:v','mjpeg','-q:v','3','-f','image2pipe','pipe:1'],capture_output=True,timeout=15,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    if result.returncode or not result.stdout.startswith(b'\xff\xd8') or len(result.stdout)>1_500_000:raise ValueError('Could not decode tracking reference frame')
+    return result.stdout
