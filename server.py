@@ -3371,6 +3371,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         vocal_status="not_requested"
         if narrative_mode:
             import studio_mv_narrative as narrative
+            import studio_mv_motifs as motifs
             analysis["narrative_sections"]=narrative.acoustic_sections(samples)
         if timing=="vocal":
             try:
@@ -3413,6 +3414,12 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                             sources[-1].update(alignment=match,aligned_duration=min(common,len(scratch_audio)/alignment.RATE))
             if motion_enabled or rescue:
                 sources[-1]['motion']=performance.observe(path,min(info['duration'],duration if synchronized else 480.),cancel=lambda:check_cancel(job_id))
+            if narrative_mode:
+                try:
+                    sources[-1]['motifs']=motifs.observe(path,min(info['duration'],duration if synchronized else 480.),cancel=lambda:check_cancel(job_id))
+                except (RuntimeError,OSError,subprocess.TimeoutExpired,ValueError):
+                    check_cancel(job_id)
+                    sources[-1]['motifs_unavailable']=True
             check_cancel(job_id)
             with job_lock:
                 jobs[job_id].update(stage="mv_footage", progress=5 + round(15 * (n + 1) / len(footage)))
@@ -3421,6 +3428,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         if rescue:
             for segment in segments:segment["tone"]=performance.lowlight_grade(sources[segment["source"]].get("motion",[]))
         visual_counts=narrative.annotate_visual(segments,sources) if narrative_mode else {}
+        motif_protected=motifs.protect_recurrences(segments,sources) if narrative_mode else 0
         if synchronized and motion_enabled:segments=performance.coalesce(segments)
         W, H = viz_lib.output_size(opts["aspect"], opts["resolution"])
         fps = 30
@@ -3457,7 +3465,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                                 elapsed_seconds=round(time.monotonic() - started, 2),
                                 outputs={"video": file_url(project_id, "music_video.mp4"), "seconds": round(seconds, 1),
                                          "bpm": analysis["bpm"], "cuts": len(segments), "clips": len(footage),
-                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"scratch_alignment":[{"clip":i+1,"match":source.get("alignment")} for i,source in enumerate(sources)] if scratch else [],"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"confidence": confidence,
+                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"scratch_alignment":[{"clip":i+1,"match":source.get("alignment")} for i,source in enumerate(sources)] if scratch else [],"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"motif_protected":motif_protected,"motif_candidates":[{"clip":i+1,"pairs":src.get("motifs",[]),"unavailable":src.get("motifs_unavailable",False)} for i,src in enumerate(sources)] if narrative_mode else [],"confidence": confidence,
                                          "warning": ("Local vocal model unavailable or no reliable phrases; acoustic narrative timing used." if timing=="vocal" and vocal_status!="recognized_candidates" else None) if narrative_mode else None if confidence >= beat.LOW_CONFIDENCE else
                                          "This song has no clear, steady beat, so the cuts follow a best-guess grid and may feel arbitrary. "
                                          "Music videos work best with a regular tempo."})

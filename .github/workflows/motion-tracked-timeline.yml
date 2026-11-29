@@ -96,6 +96,7 @@ jobs:
             studio_mv_performance.py
             studio_mv_narrative.py
             studio_mv_alignment.py
+            studio_mv_motifs.py
             studio_mv_direction.py
             studio_mv_music.py
             studio_mv_emblem.py

@@ -300,3 +300,22 @@ def test_real_scratch_features():
     pos=73*a.HOP;q=y[pos:pos+160*a.HOP]
     match=a.align(a.features(y),a.features(q*.7+rng.normal(0,.003,len(q))))
     assert match and abs(match['offset']-pos/a.RATE)<.051
+
+def test_visual_recurrence_and_clock_protection():
+    import numpy as np
+    import studio_mv_motifs as m
+    assert m.descriptor(np.zeros((90,160,3),np.uint8)) is None
+    rng=np.random.default_rng(42)
+    a=np.zeros((90,160,3),np.uint8);a[20:70,15:55]=(50,110,240)
+    b=np.zeros_like(a);b[15:75,105:145]=(230,70,40)
+    da,db=m.descriptor(a),m.descriptor(b)
+    assert da is not None and db is not None
+    assert not m.find_recurrences([(i/2,da) for i in range(30)])
+    rows=[(i/2,da if i<4 or i>=20 else db) for i in range(24)]
+    pairs=m.find_recurrences(rows)
+    assert pairs and pairs[0]['first']<2 and pairs[0]['repeat']>=10
+    assert m.find_recurrences(rows,limit=0)==[]
+    segments=[dict(source=0,start=0.,length=2.,hold=0.,performance='echo',flash=True),dict(source=0,start=4.,length=1.,hold=0.,performance='wide',flash=False)]
+    assert m.protect_recurrences(segments,[dict(motifs=pairs)])==1
+    assert segments[0]['performance']=='hold' and not segments[0]['flash'] and segments[0]['length']==2
+    assert segments[1]['performance']=='wide'
