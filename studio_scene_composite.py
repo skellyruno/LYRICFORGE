@@ -25,13 +25,20 @@ def composite(reference,current,canvas,transform):
     now=cv2.cvtColor(current[sl],cv2.COLOR_BGR2GRAY).astype(np.float32)
     valid=support[sl]
     if valid.sum()<64:return np.zeros_like(canvas),0
-    # Median gain/offset fit on samples with similar local texture; use
-    # quantiles to avoid chasing isolated foreground intrusions.
+    # Robust paired luminance fit. Independent percentiles can be biased
+    # by new foreground colours, particularly on low-contrast surfaces.
     sample=valid & (base>12)&(base<240)
     if sample.sum()<64:sample=valid
     x=base[sample];y=now[sample]
-    qx=np.percentile(x,[25,75]);qy=np.percentile(y,[25,75])
-    gain=float(np.clip((qy[1]-qy[0])/max(12.,qx[1]-qx[0]),.55,1.65))
+    # Bound work on large output frames while retaining deterministic samples.
+    stride=max(1,len(x)//24000);x=x[::stride];y=y[::stride]
+    bins=[]
+    for lo in range(0,256,16):
+        mask=(x>=lo)&(x<lo+16)
+        if mask.sum()>=max(24,len(x)*.003):
+            bins.append((float(np.median(x[mask])),float(np.median(y[mask]))))
+    slopes=[(b[1]-a[1])/(b[0]-a[0]) for i,a in enumerate(bins) for b in bins[i+1:] if b[0]-a[0]>=20]
+    gain=float(np.clip(np.median(slopes) if slopes else 1.,.55,1.65))
     offset=float(np.clip(np.median(y-gain*x),-70,70))
     error=np.abs(now-(gain*base+offset))
     median=float(np.median(error[valid]));mad=float(np.median(np.abs(error[valid]-median)))

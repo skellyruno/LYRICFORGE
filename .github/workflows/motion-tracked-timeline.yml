@@ -45,5 +45,6 @@ jobs:
             tracked-region-editor.png
             tracked-timeline-lane.png
             scene-stress-report.json
+            scene-matte-comparison.png
             scene-stress-frame.jpg
           if-no-files-found: warn

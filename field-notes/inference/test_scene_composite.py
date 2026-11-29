@@ -25,6 +25,13 @@ def test_matte_and_light():
     matte,pixels=composite(ref,occluded,canvas,np.eye(3))
     assert matte[70:110,140:180,3].mean()<10 and matte[70:110,80:110,3].mean()>190
     assert pixels>1000
+    assert matte[70:110,80:110,3].mean()>210  # Avoid erasing intact surface pixels.
+    # Actual compositor output comparison (controlled synthetic scene).
+    def blend(bg,fg):
+        a=fg[:,:,3:4].astype(np.float32)/255
+        return np.rint(bg*(1-a)+fg[:,:,:3]*a).astype(np.uint8)
+    proof=np.hstack([occluded,blend(occluded,canvas),blend(occluded,matte)])
+    assert cv2.imwrite('scene-matte-comparison.png',proof)
 
 def write_video(path,frames,occlusion=None,cut=False):
     im=texture();h,w=im.shape[:2]

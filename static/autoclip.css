@@ -186,3 +186,6 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 #seqTrackFrame{max-width:min(640px,100%)}
 #seqTracking .preset-bar{align-items:flex-end}
 #seqTracking .preset-bar input[type=number]{width:76px;max-width:100%;box-sizing:border-box}
+
+#seqSceneHint:not(.hidden){padding:7px 9px;border-left:2px solid #74d8dd;background:#1b2b25;color:#cadcd2;font-size:12px;line-height:1.45;margin:8px 0}
+#seqSceneHint strong{color:#e1f3e8}
