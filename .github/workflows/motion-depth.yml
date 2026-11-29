@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: python -m pip install numpy opencv-python-headless onnxruntime pytest
+      - run: python -m pip install numpy opencv-python-headless onnxruntime==1.23.2 pytest scikit-image
       - uses: actions/cache@v4
         with:
           path: depth-models
@@ -36,4 +36,24 @@ jobs:
             studio_scene_depth.py
             third_party/depth_anything/
             depth-model-proof.jpg
+            depth-temporal-proof.jpg
+            depth-temporal-metrics.json
+          if-no-files-found: error
+
+  offline-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Export matching offline CPython 3.13 inference wheels
+        run: |
+          python -m pip download --only-binary=:all: --no-deps onnxruntime==1.23.2 flatbuffers==25.9.23 -d runtime-wheels
+          cd runtime-wheels
+          sha256sum *.whl > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: depth-runtime-cp313-linux
+          path: runtime-wheels/
           if-no-files-found: error

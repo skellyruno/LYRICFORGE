@@ -26,3 +26,37 @@ def test_pinned_real_inference():
     gray=np.rint(normalize(raw)*255).astype(np.uint8)
     cv2.imwrite('depth-model-proof.jpg',np.concatenate([f,cv2.cvtColor(gray,cv2.COLOR_GRAY2BGR)],axis=1))
     print(f'Depth CPU inference: {elapsed:.3f}s; range {raw.min():.4f}..{raw.max():.4f}')
+
+
+def test_temporal_depth_consistency_and_cut():
+    from studio_scene_depth import TemporalDepth
+    rng=np.random.default_rng(42);f=rng.integers(30,170,(120,200,3),dtype=np.uint8)
+    f=cv2.GaussianBlur(f,(5,5),.8)
+    class Fixture:
+        calls=0
+        def infer(self,frame):
+            self.calls+=1
+            y,x=np.indices(frame.shape[:2],dtype=np.float32)
+            return (1.+x/frame.shape[1]+.2*y/frame.shape[0])*(1+.1*self.calls)+self.calls*.2
+    model=Fixture();temporal=TemporalDepth(model)
+    a,info=temporal.update(f);assert not info['prior_used']
+    b,info=temporal.update(f);assert info['prior_used'] and info['consistent_fraction']>.5
+    assert np.mean(abs(a-b))<1e-5
+    c,info=temporal.update(np.full_like(f,245));assert info['cut'] and not info['prior_used']
+    assert model.calls==3
+
+def test_real_depth_temporal_inference():
+    from studio_scene_depth import TemporalDepth
+    from skimage.data import astronaut
+    f=cv2.resize(cv2.cvtColor(astronaut(),cv2.COLOR_RGB2BGR),(320,320))
+    model=RelativeDepth(Path('depth-models'));temporal=TemporalDepth(model)
+    panels=[];stats=[]
+    for i in range(4):
+        moved=cv2.warpAffine(f,np.float32([[1,0,i*2],[0,1,i]]),(320,320),borderMode=cv2.BORDER_REFLECT)
+        start=time.perf_counter();depth,info=temporal.update(moved);stats.append(dict(info,seconds=time.perf_counter()-start))
+        assert depth.shape==moved.shape[:2] and np.isfinite(depth).all() and np.ptp(depth)>.1
+        panels.append(np.concatenate([moved,cv2.cvtColor(np.rint(depth*255).astype(np.uint8),cv2.COLOR_GRAY2BGR)],axis=1))
+    cv2.imwrite('depth-temporal-proof.jpg',np.concatenate(panels,axis=0))
+    import json
+    Path('depth-temporal-metrics.json').write_text(json.dumps(stats,indent=2))
+    print('Real image temporal depth:',stats)

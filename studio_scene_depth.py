@@ -81,3 +81,66 @@ def depth_foreground(depth,surface):
 def depth_preview(frame,model):
     import cv2
     return np.rint(normalize(model.infer(frame))*255).astype(np.uint8)
+
+
+class TemporalDepth:
+    """Fresh monocular inference plus motion-consistent, affine-aligned prior.
+
+    Relative inverse depth only. No propagation across cuts, no metric scale,
+    no assumption that a person mask is a depth map.
+    """
+    def __init__(self,model,max_side=320):
+        self.model=model;self.max_side=max(64,min(518,int(max_side)))
+        self.gray=None;self.previous=None
+
+    def reset(self):
+        self.gray=None;self.previous=None
+
+    def update(self,frame):
+        import cv2 as cv
+        h,w=frame.shape[:2]
+        scale=min(1.,self.max_side/max(h,w))
+        size=(max(14,round(w*scale)),max(14,round(h*scale)))
+        small=cv.resize(frame,size,interpolation=cv.INTER_AREA)
+        gray=cv.cvtColor(small,cv.COLOR_BGR2GRAY)
+        raw=self.model.infer(small)
+        if raw.shape!=gray.shape or not np.isfinite(raw).all() or np.ptp(raw)<1e-6:
+            self.reset();raise RuntimeError('Unusable relative depth frame')
+        depth=normalize(raw)
+        info=dict(prior_used=False,consistent_fraction=0.,cut=False,alignment_error=None)
+        if self.gray is not None and self.gray.shape==gray.shape:
+            change=float(np.mean(np.abs(gray.astype(np.float32)-self.gray)))/255.
+            # Large brightness/content change resets temporal history.
+            if change>.18:
+                info['cut']=True
+            else:
+                flow=cv.calcOpticalFlowFarneback(gray,self.gray,None,.5,3,15,3,5,1.2,0)
+                reverse=cv.calcOpticalFlowFarneback(self.gray,gray,None,.5,3,15,3,5,1.2,0)
+                yy,xx=np.indices(gray.shape,dtype=np.float32)
+                mx,my=xx+flow[:,:,0],yy+flow[:,:,1]
+                old=cv.remap(self.previous,mx,my,cv.INTER_LINEAR,borderMode=cv.BORDER_CONSTANT)
+                rgb_old=cv.remap(self.gray,mx,my,cv.INTER_LINEAR,borderMode=cv.BORDER_CONSTANT)
+                back=cv.remap(reverse,mx,my,cv.INTER_LINEAR,borderMode=cv.BORDER_CONSTANT)
+                valid=(np.linalg.norm(flow+back,axis=2)<1.4)&(np.abs(gray.astype(np.float32)-rgb_old)<20)&(mx>=1)&(mx<gray.shape[1]-2)&(my>=1)&(my<gray.shape[0]-2)
+                # Don't borrow through ambiguous texture-free areas or across a
+                # depth edge; the current frame remains authoritative there.
+                texture=cv.Laplacian(gray,cv.CV_32F)
+                textured=cv.blur(np.abs(texture),(7,7))>1.5
+                valid &= textured
+                info['consistent_fraction']=float(valid.mean())
+                if valid.sum()>=256 and valid.mean()>=.12:
+                    x,y=old[valid],depth[valid]
+                    qx,qy=np.percentile(x,[15,50,85]),np.percentile(y,[15,50,85])
+                    if qx[2]-qx[0]>.08:
+                        gain=float((qy[2]-qy[0])/(qx[2]-qx[0]));offset=float(qy[1]-gain*qx[1])
+                        if .5<=gain<=2 and abs(offset)<.45:
+                            aligned=np.clip(gain*old+offset,0,1)
+                            error=np.abs(aligned-depth)
+                            residual=float(np.median(error[valid]));info['alignment_error']=residual
+                            if residual<.09:
+                                edge=np.hypot(cv.Sobel(depth,cv.CV_32F,1,0,ksize=3),cv.Sobel(depth,cv.CV_32F,0,1,ksize=3))
+                                weight=.28*np.clip(1-error/.12,0,1)*np.clip(1-edge/.55,0,1)*valid
+                                depth=(depth*(1-weight)+aligned*weight).astype(np.float32)
+                                info['prior_used']=bool(np.any(weight>0))
+        self.gray=gray.copy();self.previous=depth.copy()
+        return cv.resize(depth,(w,h),interpolation=cv.INTER_LINEAR),info
