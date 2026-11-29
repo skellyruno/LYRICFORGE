@@ -26,7 +26,7 @@ const TABS = [
       { name: 'clips', label: 'Footage (1 to 12 video clips)', type: 'file', accept: VIDEO_ACCEPT, multiple: true, required: true, wide: true },
       { name: 'direction', label: 'Primary direction', type: 'select', value: 'original', options: MV_DIRECTIONS },
       { name: 'direction_secondary', label: 'Blend with', type: 'select', value: 'original', options: MV_DIRECTIONS },
-      { name: 'direction_blend', label: 'Secondary direction (%)', type: 'number', min: 0, max: 100, value: 0, hint: '0 = primary only · 50 = equal blend · 100 = secondary only' },
+      { name: 'direction_blend', label: 'Direction mix', type: 'range', min: 0, max: 100, value: 0, wide: true },
       { name: 'intensity', label: 'Cut speed', type: 'select', value: 'auto', options: [['auto','Follow blended direction'],['calm', 'Calm (every 4 to 8 beats)'], ['medium', 'Medium'], ['hype', 'Hype (every 1 to 2 beats)']] },
       { name: 'camera', label: 'Camera punch-ins', type: 'select', value: 'auto', options: MV_OVERRIDES },
       { name: 'grade', label: 'Color grade', type: 'select', value: 'auto', options: MV_OVERRIDES },
@@ -312,6 +312,12 @@ function fieldNode(field) {
   if (field.type === 'select') {
     input = el('select', { name: field.name }, ...field.options.map(([value, text]) => el('option', { value, text })));
     input.value = field.value;
+  } else if (field.type === 'range') {
+    input = el('input', { type: 'range', name: field.name, min: field.min, max: field.max, step: 1 }); input.value = field.value;
+    const output = el('output', {class:'direction-mix-value', 'aria-live':'polite'});
+    wrap.classList.add('direction-mix');
+    wrap.append(el('span', {text:field.label}),input,output);
+    wrap.ctl=input;wrap.sync=()=>{const v=Number(input.value);output.textContent=(100-v)+'% primary  /  '+v+'% secondary';};input.addEventListener('input',wrap.sync);wrap.sync();return wrap;
   } else if (field.type === 'textarea') {
     input = el('textarea', { name: field.name, rows: '5', maxlength: '1200' }); input.value = field.value || '';
   } else if (field.type === 'check') {
@@ -362,8 +368,9 @@ function readForm(tab) {
 
 function applyVisibility(tab) {
   for (const field of tab.fields) {
-    if (!field.showIf) continue;
     const node = state.inputs.get(field.name);
+    if (node?.sync) node.sync();
+    if (!field.showIf) continue;
     const show = Object.entries(field.showIf).every(([name, value]) => { const n = state.inputs.get(name); return n && n.ctl.value === value; });
     node.hidden = !show; node.classList.toggle('hidden', !show);
   }

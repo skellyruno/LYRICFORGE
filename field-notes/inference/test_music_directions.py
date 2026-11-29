@@ -5,7 +5,7 @@ import studio_mv as mv
 import studio_beat as beat
 
 def grid():
-    return {'beats':[i*.5 for i in range(24)],'downbeat':0,'bars':[{'start':i,'end':i+2,'energy':.9 if i%4==0 else .3} for i in range(0,12,2)]}
+    return {'beats':[i*.5 for i in range(24)],'downbeat':0,'bars':[{'start':i,'end':i+2,'first_beat':i*2,'energy':.9 if i%4==0 else .3} for i in range(0,12,2)]}
 
 def test_blend_endpoints_and_independent_overrides():
     a=d.resolve('golden','noir',0);b=d.resolve('golden','noir',100);m=d.resolve('golden','noir',50)
