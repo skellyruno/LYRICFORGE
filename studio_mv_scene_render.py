@@ -125,7 +125,7 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                             depth=TemporalDepth(depth_model);participant=Participant()
                             if name in sprite_paths and len(sprite_paths[name])!=n:raise ValueError('Sprite count must match participant shot')
                             if cfg['motion'][0][0]!=0 or cfg['motion'][-1][0]!=n-1:raise ValueError('Participant motion must bracket shot')
-                            stats['contact_support']=[];stats['contact_offset']=[];participant_motion=None
+                            stats['contact_support']=[];stats['contact_offset']=[];stats['contact_footprints']=[];participant_motion=None
                             if 'track_region' in cfg:
                                 participant_motion,track_stats=tracked_motion(paths[name],start,n,fps,cfg['track_region'],cfg['motion'],cfg['depth_anchor'],cancel=cancel);stats.update(track_stats)
                         if mode=='radial':
@@ -153,7 +153,7 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                                 if art is None:raise ValueError('Unreadable participant sprite')
                                 pos,anchor=participant_motion[j] if participant_motion is not None else (motion_at(cfg['motion'],j),cfg['depth_anchor'])
                                 result,metrics=participant.render(frame,d,art,pos,anchor,shadow=cfg.get('shadow',.25),light=cfg.get('light',.6),opacity=cfg.get('opacity',1.),registration=cfg.get('registration'),contact_lock=cfg.get('contact_lock',False))
-                                stats['visibility'].append(metrics['visible']);stats['contact_support'].append(metrics['contact_support']);stats['contact_offset'].append(metrics['contact_offset_px'])
+                                stats['visibility'].append(metrics['visible']);stats['contact_support'].append(metrics['contact_support']);stats['contact_offset'].append(metrics['contact_offset_px']);stats['contact_footprints'].append(metrics['contact_footprints'])
                             elif mode=='radial':
                                 row=choose(performer.detect(frame,'pose'),region);alpha=selected_subject(frame,row);alpha,_=matte.update(frame,alpha);region=row['region']
                                 bg=warp_environment(plates[name],cfg.get('warp',0.),t*2*math.pi)
@@ -164,7 +164,7 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                     values=stats.pop('visibility')
                     if values:stats.update(min_visible=min(values),max_visible=max(values))
                     if 'contact_support' in stats:
-                        contacts=stats.pop('contact_support');offsets=stats.pop('contact_offset');stats.update(min_contact_support=min(contacts),max_contact_support=max(contacts),max_contact_offset_px=max(offsets))
+                        contacts=stats.pop('contact_support');offsets=stats.pop('contact_offset');footprints=stats.pop('contact_footprints');stats.update(min_contact_support=min(contacts),max_contact_support=max(contacts),max_contact_offset_px=max(offsets),min_contact_footprints=min(footprints),max_contact_footprints=max(footprints))
                     report.append(stats)
                 proc.stdin.close()
                 if proc.wait(timeout=120) or written!=total:raise RuntimeError('Scene encoder did not finish')

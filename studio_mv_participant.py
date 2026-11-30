@@ -23,6 +23,42 @@ def motion_at(keys, frame):
     return tuple(keys[-1][1:])
 
 
+def contact_footprints(alpha):
+    """Visible lower silhouette support in rendered pixels, not anatomical feet.
+
+    Use only near-bottom opaque spans with enough area to reject stray pixels.
+    The caller must explicitly request planted-pose alignment. Raised limbs do
+    not create a separate shadow lobe; no pose or light direction is inferred.
+    """
+    a=np.asarray(alpha,dtype=np.float32)
+    if a.ndim!=2 or not np.isfinite(a).all() or a.min()<-1e-6 or a.max()>1+1e-6:raise ValueError('Invalid contact silhouette')
+    h,w=a.shape;opaque=a>=.65
+    rows=np.flatnonzero(opaque.sum(axis=1)>=max(2,round(w*.015)))
+    if not len(rows):return []
+    bottom=int(rows[-1]);band=max(2,round(h*.045));start=max(0,bottom-band+1)
+    patch=opaque[start:bottom+1];supported=patch.sum(axis=0)>=min(2,len(patch))
+    # A single antialiased column cannot establish a separate support point.
+    spans=np.flatnonzero(np.diff(np.r_[False,supported,False].astype(np.int8)))
+    result=[]
+    for l,r in spans.reshape(-1,2):
+        if r-l<max(2,round(w*.02)):continue
+        yy,xx=np.where(patch[:,l:r]);area=len(xx)
+        if area<4:continue
+        result.append((float(l+xx.mean()),float(start+yy.max()),float(r-l),area))
+    # Bounded lobe count; retain the largest support regions deterministically.
+    return sorted(sorted(result,key=lambda v:(-v[3],v[0]))[:4],key=lambda v:v[0])
+
+
+def footprint_shadow(gy,gx,base,footprints,left,top,th,tw):
+    """Local contact lobes plus weaker broad ambient shade, bounded to [0,1]."""
+    shade=base*.28
+    for cx,cy,width,_ in footprints:
+        sx=max(1.5,min(width*.65,tw*.20));sy=max(1.5,th*.018)
+        lobe=np.exp(-.5*(((gx-left-cx)/sx)**2+((gy-top-cy)/sy)**2)).astype(np.float32)
+        shade=np.maximum(shade,lobe)
+    return shade
+
+
 class Participant:
     """Short shot, caller supplies fresh relative inverse depth and a BGRA view.
     Ground point means bottom of the silhouette or explicit stable registration.
@@ -98,12 +134,14 @@ class Participant:
             l0=min(l0,max(0,math.floor(x*w-7*sx)));r0=max(r0,min(w,math.ceil(x*w+7*sx)+1))
             t0=min(t0,max(0,math.floor(contact_bottom-7*sy)));b0=max(b0,min(h,math.ceil(contact_bottom+7*sy)+1))
         roi=np.s_[t0:b0,l0:r0];out=frame[roi].astype(np.float32)/255
-        support=0.
+        support=0.;footprints=[]
+        if contact_lock:footprints=contact_footprints(a)
         if shadow:
             gy,gx=np.ogrid[t0:b0,l0:r0];dist=((gx-x*w)/sx)**2+((gy-contact_bottom)/sy)**2
             local=d[roi];near=np.clip((local-level-.055)/.065,0,1);near=near*near*(3-2*near)
             ground=np.clip(1-np.abs(local-level)/.09,0,1)*(1-near)
             falloff=np.exp(-.5*dist).astype(np.float32)
+            if footprints:falloff=footprint_shadow(gy,gx,falloff,footprints,left,top,th,tw)
             support=float(np.sum(falloff*ground)/max(1e-6,falloff.sum()))
             out*=1-(falloff*ground*shadow*opacity)[:,:,None]
         v=(1-occ)[:,:,None];alpha=layer[:,:,3:4]*v
@@ -111,4 +149,4 @@ class Participant:
         out[local_sl]=layer[:,:,:3]*v+out[local_sl]*(1-alpha)
         result=frame.copy();result[roi]=np.rint(np.clip(out,0,1)*255).astype(np.uint8)
         self.gray=gray;self.gain=gain;self.visibility=visible;self.geometry=geometry
-        return result,{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support,'contact_offset_px':offset}
+        return result,{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support,'contact_offset_px':offset,'contact_footprints':len(footprints)}
