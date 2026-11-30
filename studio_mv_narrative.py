@@ -73,6 +73,20 @@ def plan(analysis,duration,profile,intensity='auto',fps=30,*,opening='auto',endi
             best=max(options,key=lambda r:(r[0]*.85+r[1]-.8*abs(r[2]-ideal)/max(fps,maximum),-r[2]))
             end=best[2];next_reason=best[3]
         if boundary-end<round(.55*fps):end=boundary;next_reason='section_boundary'
+        # A fallback hold, strong arrangement cue, or beat should not chop a
+        # confidently recognized vocal phrase if an admissible edge exists.
+        # Hard intro/outro boundaries and the bounded shot length still win.
+        intervals=[]
+        for p in analysis.get('vocal_phrases',[]):
+            if p.get('strength',0)<.65:continue
+            lo,hi=round(p['start']*fps),round(p['time']*fps)
+            if lo<hi:intervals.append((lo,hi))
+        phrases=[(lo,hi) for lo,hi in intervals if lo<end<hi]
+        if phrases and end!=boundary:
+            low=max(at+minimum,1);high=min(boundary,at+maximum,total)
+            choices=[v for lo,hi in phrases for v in (lo,hi) if low<=v<=high and not any(a<v<b for a,b in intervals)]
+            if choices:
+                end=min(choices,key=lambda v:(abs(v-end),-v));next_reason='recognized_phrase_boundary'
         if section=='ending' and ending_hold:
             end=total
         if end<=at:end=min(total,at+max(1,minimum))

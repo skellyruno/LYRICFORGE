@@ -127,7 +127,7 @@ def test_scene_editor_browser(tmp_path):
             from test_scene_animation_v25 import animated_png
             field('file').set_input_files({'name':'atlas.png','mimeType':'image/png','buffer':animated_png()});field('upload').click()
             page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('Artwork imported')")
-            field('columns').fill('3');field('rows').fill('2');field('camera').select_option('1')
+            field('columns').fill('3');field('rows').fill('2');field('camera').select_option('1');assert field('frames').get_attribute('max')=='120';assert field('contact').is_enabled()
             for k,v in [('x','.35'),('y','.70'),('end_x','.40'),('end_y','.70'),('anchor_x','.25'),('anchor_y','.65')]:field(k).fill(v)
             field('reference').click();field('image').wait_for(state='visible');page.wait_for_function("document.querySelector('[data-scene=image]').naturalWidth>0")
             field('target').select_option('region');rect=field('image').bounding_box();page.mouse.click(rect['x']+.16*rect['width'],rect['y']+.20*rect['height']);page.mouse.click(rect['x']+.74*rect['width'],rect['y']+.76*rect['height'])
@@ -161,7 +161,8 @@ def test_scene_editor_browser(tmp_path):
             field('file').set_input_files({'name':'live.png','mimeType':'image/png','buffer':png()});field('upload').click()
             page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('Artwork imported')")
             field('columns').fill('1');field('rows').fill('1');field('camera').select_option('0')
-            field('frames').fill('8');field('start').fill('0.3333333333333');field('live').click()
+            assert field('frames').get_attribute('max')=='288' and not field('contact').is_enabled()
+            field('frames').fill('8');field('start').fill('0.33');field('snap').click();assert abs(float(field('start').input_value())-1/3)<1e-6;field('live').click()
             page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 3')")
             saved=page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()
             assert saved['state']['layers'][0]['kind']=='participant' and saved['state']['layers'][0]['length']==10

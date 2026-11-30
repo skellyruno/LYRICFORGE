@@ -3,14 +3,14 @@
 'use strict';
 window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatus, stageShot, stageLive}) {
     const $ = name => root.querySelector('[data-scene="'+name+'"]');
-    const fields=['start','frames','x','y','end_x','end_y','height','anchor_x','anchor_y','light','shadow','camera','track_x','track_y','track_w','track_h','columns','rows'];
+    const fields=['start','frames','x','y','end_x','end_y','height','anchor_x','anchor_y','light','shadow','camera','track_x','track_y','track_w','track_h','columns','rows','contact'];
     let state=null, project=null, busy=false, epoch=0, reference=null, regionCorner=null, liveEdit=null;
     function status(s){$('status').textContent=s;}
     function url(s=''){return '/api/projects/'+encodeURIComponent(project)+'/scene-shot'+s;}
     function current(t,id){return t===epoch&&id===project&&context().id===id;}
     function sync(){
         const ready=!!state&&!busy&&!context().busy;
-        for(const k of ['upload','reference','save','undo','redo','preview','export',...fields,'asset','file','target','quality'])$(k).disabled=!ready;
+        for(const k of ['upload','reference','save','undo','redo','preview','export','snap',...fields,'asset','file','target','quality'])$(k).disabled=!ready;
         $('refresh').disabled=busy||!context().id||context().busy;
         const tracked=Number($('camera').value)===1;for(const k of ['track_x','track_y','track_w','track_h'])$(k).disabled=!ready||!tracked;
         $('camera-values').hidden=!tracked; $('target').querySelector('option[value=region]').disabled=!tracked; if(!tracked&&$('target').value==='region'){$('target').value='first';regionCorner=null;}
@@ -18,11 +18,15 @@ window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatu
         $('undo').disabled=!ready||!state?.can_undo;$('redo').disabled=!ready||!state?.can_redo;
         $('preview').disabled=$('export').disabled=!ready||!state?.scene||dirty()||!!liveEdit;
         if(liveEdit){for(const k of ['save','undo','redo'])$(k).disabled=true;}
+        const animated=Number($('columns').value)*Number($('rows').value)>1;
+        $('frames').max=animated?120:288;
+        $('contact').disabled=!ready||!animated;
+        if(!animated)$('contact').value='0';
         $('live').disabled=!ready||!stageLive||!$('asset').value;
         $('live').textContent=liveEdit?'Update live layer':'Add live layer';
         $('cancel-live').hidden=!liveEdit;$('cancel-live').disabled=!ready;
     }
-    function draft(){const s={asset:$('asset').value};for(const k of fields)s[k]=k==='camera'?Number($(k).value):$(k).valueAsNumber;return s;}
+    function draft(){const s={asset:$('asset').value};for(const k of fields)s[k]=['camera','contact'].includes(k)?Number($(k).value):$(k).valueAsNumber;return s;}
     function dirty(){const s=state?.scene;if(!s)return true;const d=draft();return Object.keys(d).some(k=>d[k]!==s[k]);}
     function markers(){
         for(const [k,x,y] of [['first','x','y'],['last','end_x','end_y'],['depth','anchor_x','anchor_y']]){
@@ -52,6 +56,11 @@ window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatu
         reset();project=id;await action(async(t,p)=>{status('Loading saved shot…');const s=await api(url());if(current(t,p))apply(s);});
     }
     $('refresh').onclick=load;
+    $('snap').onclick=()=>{
+        const value=$('start').valueAsNumber;if(!Number.isFinite(value))return;
+        $('start').value=(Math.round(value*30)/30).toFixed(8);
+        clearReference();clearOutput();sync();status('Source in snapped to nearest 30 fps timeline frame. Review placement before saving.');
+    };
     $('cancel-live').onclick=load;
     $('live').onclick=()=>action(async(t,id)=>{
         const saved=await stageLive(draft(),liveEdit);

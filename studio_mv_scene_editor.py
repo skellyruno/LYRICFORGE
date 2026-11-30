@@ -20,8 +20,9 @@ from studio_mv_sequence_assets import publish as publish_clip
 
 LOCK = threading.RLock()
 KEY = re.compile(r'[a-f0-9]{64}\.png')
-DEFAULT = dict(asset='', start=0., frames=24, x=.4, y=.8, end_x=.45, end_y=.8, height=.35, anchor_x=.25, anchor_y=.75, light=.6, shadow=.25, camera=0, track_x=.1, track_y=.6, track_w=.6, track_h=.35, columns=1, rows=1)
-LEGACY_FIELDS=set(DEFAULT)-{"camera","track_x","track_y","track_w","track_h","columns","rows"}
+DEFAULT = dict(asset='', start=0., frames=24, x=.4, y=.8, end_x=.45, end_y=.8, height=.35, anchor_x=.25, anchor_y=.75, light=.6, shadow=.25, camera=0, track_x=.1, track_y=.6, track_w=.6, track_h=.35, columns=1, rows=1, contact=0)
+V29_FIELDS=set(DEFAULT)-{"contact"}
+LEGACY_FIELDS=V29_FIELDS-{"camera","track_x","track_y","track_w","track_h","columns","rows"}
 
 
 class Edit(BaseModel):
@@ -40,7 +41,7 @@ class Render(BaseModel):
 
 
 def validate(scene, folder, duration):
-    if not isinstance(scene, dict) or set(scene) not in (LEGACY_FIELDS,set(DEFAULT)):
+    if not isinstance(scene, dict) or set(scene) not in (LEGACY_FIELDS,V29_FIELDS,set(DEFAULT)):
         raise ValueError('Invalid scene fields')
     scene={**DEFAULT,**scene}
     asset = scene['asset']
@@ -49,7 +50,7 @@ def validate(scene, folder, duration):
     p = folder / asset
     if not p.is_file() or p.is_symlink() or p.stat().st_size>8*1024*1024 or hashlib.sha256(p.read_bytes()).hexdigest() != asset[:-4]:
         raise ValueError('Scene asset missing or changed')
-    limits = dict(start=(0, duration), frames=(6,120), x=(.01,.99), y=(.01,.99), end_x=(.01,.99), end_y=(.01,.99), height=(.05,.85), anchor_x=(0,1), anchor_y=(0,1), light=(0,1), shadow=(0,.6))
+    limits = dict(start=(0, duration), frames=(6,288), x=(.01,.99), y=(.01,.99), end_x=(.01,.99), end_y=(.01,.99), height=(.05,.85), anchor_x=(0,1), anchor_y=(0,1), light=(0,1), shadow=(0,.6))
     for k,(lo,hi) in limits.items():
         v=scene[k]
         if type(v) not in (int,float) or not math.isfinite(v) or not lo<=v<=hi or (k=='frames' and type(v) is not int):
@@ -63,7 +64,9 @@ def validate(scene, folder, duration):
     if scene['camera'] and any(not (x<=scene[a]<=x+w and y<=scene[b]<=y+h) for a,b in (('x','y'),('end_x','end_y'),('anchor_x','anchor_y'))):raise ValueError('Start, end and depth anchor must be inside camera region')
     c,r=scene['columns'],scene['rows']
     if type(c) is not int or type(r) is not int or not (1<=c<=12 and 1<=r<=12):raise ValueError('Invalid atlas grid')
+    if type(scene['contact']) is not int or scene['contact'] not in (0,1):raise ValueError('Invalid contact lock option')
     if c*r>1:atlas_frames(p,c,r,scene['frames'])
+    elif scene['contact']:raise ValueError('Contact lock requires an animated atlas')
     return dict(scene)
 
 
@@ -192,7 +195,7 @@ def build_router(*,project_dir,read_project,probe_media,register_job,executor,jo
                         normalized=Path(tmp)/'source.mp4';n=scene['frames'];seconds=n/24
                         cmd=['ffmpeg','-v','error','-nostdin','-y','-ss',str(scene['start']),'-i',str(source),'-map','0:v:0','-vf',f'fps=24,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1','-frames:v',str(n),'-an','-c:v','libx264','-threads','2','-pix_fmt','yuv420p',str(normalized)]
                         subprocess.run(cmd,capture_output=True,check=True,timeout=60);check_cancel(job)
-                        cfg=dict(mode='participant',asset=str(folder/scene['asset']),motion=[[0,scene['x'],scene['y'],scene['height']],[n-1,scene['end_x'],scene['end_y'],scene['height']]],depth_anchor=[scene['anchor_x'],scene['anchor_y']],light=scene['light'],shadow=scene['shadow'])
+                        cfg=dict(mode='participant',asset=str(folder/scene['asset']),motion=[[0,scene['x'],scene['y'],scene['height']],[n-1,scene['end_x'],scene['end_y'],scene['height']]],depth_anchor=[scene['anchor_x'],scene['anchor_y']],light=scene['light'],shadow=scene['shadow'],contact_lock=bool(scene['contact']))
                         if scene['camera']:cfg['track_region']=[scene[k] for k in ('track_x','track_y','track_w','track_h')]
                         if scene['columns']*scene['rows']>1:
                             sprites,registration=atlas_frames(cfg.pop('asset'),scene['columns'],scene['rows'],n,folder=tmp,cancel=lambda:check_cancel(job));cfg.update(sprites=sprites,registration=registration)

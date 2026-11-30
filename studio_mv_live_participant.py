@@ -1,5 +1,5 @@
 """Opt-in live participant layers on the saved 30 fps sequence clock.
-Only unambiguous ranges of the original footage, no overlapping picture effects.
+Only unambiguous original footage intervals; foreground tracked labels may overlap.
 Artwork is project-scoped, content-addressed and versioned like other sequence assets.
 """
 import copy
@@ -32,8 +32,11 @@ def clock(scene):
     """No rounding drift: explicit 30fps source in, whole 24->30 frame conversion."""
     if not isinstance(scene, dict): raise ValueError('Invalid live scene')
     n, start = scene.get('frames'), scene.get('start')
-    if type(n) is not int or not 8 <= n <= 96 or n % 4:
-        raise ValueError('Live participant needs 8–96 animation frames, divisible by four')
+    if type(n) is not int or not 8 <= n <= 288 or n % 4:
+        raise ValueError('Live participant needs 8–288 shot frames, divisible by four')
+    c,r=scene.get('columns',1),scene.get('rows',1)
+    if type(c) is not int or type(r) is not int or not 1<=c<=12 or not 1<=r<=12:raise ValueError('Invalid atlas grid')
+    if c*r>1 and n>120:raise ValueError('Animated atlas supports at most 120 frames')
     if type(start) not in (float, int) or not math.isfinite(start) or start < 0 or start > 86400:
         raise ValueError('Invalid live source start')
     source_frame = round(start * 30)
@@ -69,7 +72,7 @@ def validate(state, layer, assets):
             break
         cursor = end
     if not fits: raise ValueError('Live participant must match one intact original source interval')
-    if any(x['id'] != layer['id'] and x['kind'] in ('visual','tracked','participant') and x['at'] < at+length and at < x['at']+x['length'] for x in state['layers']):
+    if any(x['id'] != layer['id'] and (x['kind'] in ('visual','participant') or (x['kind']=='tracked' and x.get('style') not in ('title','outline','target'))) and x['at'] < at+length and at < x['at']+x['length'] for x in state['layers']):
         raise ValueError('Live participant cannot overlap picture or tracking layers')
     if any(t['at']-t['half'] < at+length and at < t['at']+t['half'] for t in state['transitions']):
         raise ValueError('Live participant cannot overlap a picture transition')
@@ -85,7 +88,7 @@ def render(base, layer, assets, output, width, height, *, cancel=lambda: None, d
     scene = layer['scene']; n = layer['length']; _, expected = clock(scene)
     if n != expected: raise ValueError('Live participant render clock mismatch')
     art = Path(assets[layer['asset']]['path']); output = Path(output)
-    cfg = dict(mode='participant',asset=str(art),motion=[[0,scene['x'],scene['y'],scene['height']],[n-1,scene['end_x'],scene['end_y'],scene['height']]],depth_anchor=[scene['anchor_x'],scene['anchor_y']],light=scene['light'],shadow=scene['shadow'])
+    cfg = dict(mode='participant',asset=str(art),motion=[[0,scene['x'],scene['y'],scene['height']],[n-1,scene['end_x'],scene['end_y'],scene['height']]],depth_anchor=[scene['anchor_x'],scene['anchor_y']],light=scene['light'],shadow=scene['shadow'],contact_lock=bool(scene.get('contact',0)))
     if scene.get('camera',0): cfg['track_region']=[scene[k] for k in ('track_x','track_y','track_w','track_h')]
     with tempfile.TemporaryDirectory(prefix='.live-participant-',dir=output.parent) as temp:
         if scene.get('columns',1)*scene.get('rows',1)>1:

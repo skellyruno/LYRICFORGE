@@ -27,6 +27,7 @@ class RelativeDepth:
         inputs=self.session.get_inputs();outputs=self.session.get_outputs()
         if len(inputs)!=1 or len(outputs)!=1 or len(inputs[0].shape)!=4:raise RuntimeError('Unexpected depth model tensor contract')
         self.input=inputs[0];self.output=outputs[0].name
+        self._last_tensor=None;self._last_raw=None;self.inference_count=0;self.cache_hits=0
 
     def infer(self,frame):
         import cv2
@@ -41,8 +42,12 @@ class RelativeDepth:
         image=cv2.cvtColor(cv2.resize(frame,(w,h),interpolation=cv2.INTER_CUBIC),cv2.COLOR_BGR2RGB).astype(np.float32)/255.
         image=(image-np.array([.485,.456,.406],np.float32))/np.array([.229,.224,.225],np.float32)
         tensor=np.ascontiguousarray(image.transpose(2,0,1)[None])
-        raw=np.asarray(self.session.run([self.output],{self.input.name:tensor})[0],dtype=np.float32).squeeze()
-        if raw.ndim!=2 or min(raw.shape)<2 or not np.isfinite(raw).all():raise RuntimeError('Invalid depth model output')
+        if self._last_tensor is not None and np.array_equal(tensor,self._last_tensor):
+            raw=self._last_raw;self.cache_hits+=1
+        else:
+            raw=np.asarray(self.session.run([self.output],{self.input.name:tensor})[0],dtype=np.float32).squeeze()
+            if raw.ndim!=2 or min(raw.shape)<2 or not np.isfinite(raw).all():raise RuntimeError('Invalid depth model output')
+            self._last_tensor=tensor;self._last_raw=raw;self.inference_count+=1
         return cv2.resize(raw,(W,H),interpolation=cv2.INTER_LINEAR)
 
 def normalize(depth):

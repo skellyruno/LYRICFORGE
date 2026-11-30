@@ -67,7 +67,7 @@ def validate(state,assets,*,check_versions=True):
             gain(x['gain']);integer(x.get('offset',0),0,tl.MAX_FRAMES-n)
         else:raise ValueError('Unknown track kind')
     participants=[x for x in state['layers'] if x['kind']=='participant']
-    if len(participants)>4 or sum(x['length'] for x in participants)>240:raise ValueError('Live participant budget: four layers and eight combined seconds')
+    if len(participants)>4 or sum(x['length'] for x in participants)>720:raise ValueError('Live participant budget: four layers and 24 combined seconds')
     tracks=[x for x in state['layers'] if x['kind']=='tracked']
     if len(tracks)>8 or sum(x['length'] for x in tracks)>1800:raise ValueError('Tracking budget: eight graphics and 60 combined seconds per sequence')
     # One music bed at any instant; multiple independently editable clips allowed.

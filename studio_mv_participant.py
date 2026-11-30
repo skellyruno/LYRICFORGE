@@ -32,12 +32,12 @@ class Participant:
     def __init__(self):
         self.gray=None;self.gain=None;self.visibility=None;self.failed=False;self.geometry=None
 
-    def render(self,frame,depth,asset,placement,anchor,*,shadow=.25,light=.6,opacity=1.,registration=None):
+    def render(self,frame,depth,asset,placement,anchor,*,shadow=.25,light=.6,opacity=1.,registration=None,contact_lock=False):
         if self.failed:raise ValueError('Participant shot already rejected')
-        try:return self._render(frame,depth,asset,placement,anchor,shadow,light,opacity,registration)
+        try:return self._render(frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock)
         except ValueError:self.failed=True;raise
 
-    def _render(self,frame,depth,asset,placement,anchor,shadow,light,opacity,registration):
+    def _render(self,frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock):
         if frame.dtype!=np.uint8 or frame.ndim!=3 or frame.shape[2]!=3 or not 32<=min(frame.shape[:2]) or max(frame.shape[:2])>1920:
             raise ValueError('Invalid participant picture')
         h,w=frame.shape[:2];d=np.asarray(depth,dtype=np.float32)
@@ -60,8 +60,21 @@ class Participant:
             if not (0<=l<=xx.min()<=xx.max()<r<=asset.shape[1] and 0<=t<=yy.min()<=yy.max()<b<=asset.shape[0]):raise ValueError('Sprite outside registration')
         geometry=(frame.shape,asset.shape,tuple(registration) if registration is not None else None)
         if self.geometry is not None and geometry!=self.geometry:raise ValueError('Participant registration changed')
+        if type(contact_lock) is not bool or (contact_lock and registration is None):raise ValueError('Contact lock requires stable animated registration')
         crop=asset[t:b,l:r].astype(np.float32)/255
         ch,cw=crop.shape[:2];th=round(h*height);tw=max(1,round(th*cw/ch));left=round(x*w-tw/2);bottom=round(y*h);top=bottom-th
+        # Align a supported lower silhouette (not an isolated faint hair/noise pixel).
+        # Keep the union registration scale. Explicit opt-in only for planted poses.
+        offset=0;contact_bottom=bottom
+        if contact_lock:
+            support=np.count_nonzero(crop[:,:,3]>=.65,axis=1)
+            rows=np.flatnonzero(support>=max(2,round(cw*.015)))
+            if not len(rows):raise ValueError('Contact lock has no supported silhouette')
+            offset=round((ch-1-int(rows[-1]))*th/ch)
+            if offset>th*.25:raise ValueError('Contact lock displacement exceeds a quarter of character height')
+            top+=offset;bottom+=offset
+            # The registration's transparent lower padding can extend past canvas,
+            # but do not crop a live participant at this stage.
         if left<0 or top<0 or left+tw>w or bottom>h:raise ValueError('Participant placement would clip')
         px,py=round(ax*(w-1)),round(ay*(h-1));r=max(2,round(min(h,w)*.018))
         patch=d[max(0,py-r):py+r+1,max(0,px-r):px+r+1];lo,level,hi=np.percentile(patch,[10,50,90])
@@ -83,11 +96,11 @@ class Participant:
         l0,t0,r0,b0=left,top,left+tw,bottom
         if shadow:
             l0=min(l0,max(0,math.floor(x*w-7*sx)));r0=max(r0,min(w,math.ceil(x*w+7*sx)+1))
-            t0=min(t0,max(0,math.floor(bottom-7*sy)));b0=max(b0,min(h,math.ceil(bottom+7*sy)+1))
+            t0=min(t0,max(0,math.floor(contact_bottom-7*sy)));b0=max(b0,min(h,math.ceil(contact_bottom+7*sy)+1))
         roi=np.s_[t0:b0,l0:r0];out=frame[roi].astype(np.float32)/255
         support=0.
         if shadow:
-            gy,gx=np.ogrid[t0:b0,l0:r0];dist=((gx-x*w)/sx)**2+((gy-bottom)/sy)**2
+            gy,gx=np.ogrid[t0:b0,l0:r0];dist=((gx-x*w)/sx)**2+((gy-contact_bottom)/sy)**2
             local=d[roi];near=np.clip((local-level-.055)/.065,0,1);near=near*near*(3-2*near)
             ground=np.clip(1-np.abs(local-level)/.09,0,1)*(1-near)
             falloff=np.exp(-.5*dist).astype(np.float32)
@@ -98,4 +111,4 @@ class Participant:
         out[local_sl]=layer[:,:,:3]*v+out[local_sl]*(1-alpha)
         result=frame.copy();result[roi]=np.rint(np.clip(out,0,1)*255).astype(np.uint8)
         self.gray=gray;self.gain=gain;self.visibility=visible;self.geometry=geometry
-        return result,{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support}
+        return result,{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support,'contact_offset_px':offset}

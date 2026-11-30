@@ -6,6 +6,7 @@ on:
       - 'tools/fetch_depth_model.py'
       - 'third_party/depth_anything/**'
       - 'field-notes/inference/test_scene_depth.py'
+      - 'field-notes/inference/test_depth_cache_v30.py'
       - '.github/workflows/motion-depth.yml'
   workflow_dispatch:
 concurrency:
@@ -26,7 +27,9 @@ jobs:
           path: depth-models
           key: depth-anything-v2-small-q8-f7421df
       - run: python tools/fetch_depth_model.py --output depth-models
-      - run: python -m pytest -q -s field-notes/inference/test_scene_depth.py
+      - run: python -m pytest -q -s field-notes/inference/test_scene_depth.py field-notes/inference/test_depth_cache_v30.py
+        env:
+          SKELLYMOTION_DEPTH_MODELS: depth-models
       - uses: actions/upload-artifact@v4
         if: success()
         with:

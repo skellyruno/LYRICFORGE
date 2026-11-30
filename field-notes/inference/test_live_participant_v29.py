@@ -27,7 +27,7 @@ def test_live_participant_validation(tmp_path):
     assert validate(state,layer,assets)==layer['scene']
     with pytest.raises(ValueError,match='intact'):validate(state,{**layer,'at':11},assets)
     with pytest.raises(ValueError,match='length'):validate(state,{**layer,'length':9},assets)
-    for change in ({'frames':13},{'frames':100},{'start':.123}):
+    for change in ({'frames':13},{'frames':124},{'start':.123}):
         with pytest.raises(ValueError):clock({**layer['scene'],**change})
     state['layers'].append({'id':'other','kind':'visual','at':19,'length':2})
     with pytest.raises(ValueError,match='overlap'):validate(state,layer,assets)

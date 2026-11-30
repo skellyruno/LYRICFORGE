@@ -34,7 +34,10 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
         if copy_picture:base=prepared;progress(65)
         else:tl.render(state['base'],assets,base,width=width,height=height,check_cancel=cancel,progress=lambda n,t:progress(round(65*n/t)))
         args=['-i',str(base)]; filters=['[0:v]setpts=PTS-STARTPTS[v0]','[0:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=N/SR/TB,apad,atrim=end_sample='+str(samples)+'[voice]'];video='v0';idx=1;audio=[];music=[];tracking=[];participants=[]
-        for i,x in enumerate(state['layers']):
+        # Live participants are composited before explicitly allowed foreground labels.
+        # Other picture effects cannot overlap a live layer; retain their relative order.
+        ordered=sorted(state['layers'],key=lambda x:x['kind']!='participant')
+        for i,x in enumerate(ordered):
             n=x['length'];at=x['at'];dur=n/30;label=f'l{i}'
             if x['kind']=='visual':
                 args+=['-ss',f"{x['offset']/30:.9f}",'-i',media(x['asset'])]

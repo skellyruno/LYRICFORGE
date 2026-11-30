@@ -21,3 +21,6 @@
 
 #seqParticipantPanel .scene-params .clip-fine{margin:3px 0 8px}
 #seqParticipantPanel .scene-params [data-scene=camera]{max-width:100%}
+
+#seqParticipantPanel [data-scene=start]{width:116px!important}
+#seqParticipantPanel [data-scene=contact]{max-width:100%}

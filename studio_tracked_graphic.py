@@ -2,7 +2,7 @@
 import math
 from pathlib import Path
 
-STYLES = {'outline', 'target', 'title', 'decal', 'scene', 'behind', 'subject'}
+STYLES = {'outline', 'target', 'title', 'decal', 'scene', 'behind', 'subject', 'lettering'}
 ASPECTS = {'landscape': (16,9), 'portrait': (9,16), 'square': (1,1)}
 
 
@@ -16,6 +16,7 @@ def config(layer):
     style=layer.get('style','outline'); aspect=layer.get('aspect','landscape'); mode=layer.get('mode','similarity')
     if style not in STYLES or aspect not in ASPECTS or mode not in ('similarity','perspective','pose','hand'):
         raise ValueError('Unsupported tracked graphic setting')
+    if style=='lettering' and mode not in ('similarity','perspective'):raise ValueError('Environmental lettering needs a surface anchor')
     if style=='subject' and mode!='pose':raise ValueError('Behind selected performer requires a body anchor')
     text=layer.get('text','')
     if not isinstance(text,str) or len(text)>48 or any(not 32<=ord(c)<=126 for c in text):
@@ -65,7 +66,17 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
         cv2.line(canvas,(cx,cy-radius//3),(cx,cy+radius//3),color,line,cv2.LINE_AA)
     elif c['style']=='outline':
         cv2.rectangle(canvas,(x0,y0),(x1,y1),color,line,cv2.LINE_AA)
-    if c['style'] in ('decal','scene','behind','subject'):
+    if c['style']=='lettering':
+        # Actual transparent surface text: no opaque rectangular label behind it.
+        label=c['text'] or 'SKELL';face=cv2.FONT_HERSHEY_DUPLEX
+        (unit_w,unit_h),unit_bl=cv2.getTextSize(label,face,1.,1)
+        font=min(3.0,(x1-x0-12)/max(1,unit_w),(y1-y0-12)/max(1,unit_h+unit_bl))*.86
+        if font<.25:raise ValueError('Lettering does not fit the selected surface')
+        weight=max(1,round(font*1.4));(tw,th),bl=cv2.getTextSize(label,face,font,weight)
+        if tw+8>x1-x0 or th+bl+8>y1-y0:raise ValueError('Lettering does not fit the selected surface')
+        cx=(x0+x1-tw)//2;cy=(y0+y1+th-bl)//2
+        cv2.putText(canvas,label,(cx,cy),face,font,(240,240,240,245),weight,cv2.LINE_AA)
+    elif c['style'] in ('decal','scene','behind','subject'):
         label=c['text'] or 'SKELL';available=max(1,x1-x0-12)
         font=min(font,max(.18,available/max(1,cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,1,1)[0][0])))
         (tw,th),bl=cv2.getTextSize(label,cv2.FONT_HERSHEY_SIMPLEX,font,1)
@@ -89,7 +100,7 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
         if c['style']=='behind':
             from studio_performer import Performer,TemporalMatte
             matte=TemporalMatte(Performer(mask=True))
-        if c['style'] in ('scene','behind'):
+        if c['style'] in ('scene','behind','lettering'):
             from studio_scene_composite import composite
             cap=cv2.VideoCapture(str(base));cap.set(cv2.CAP_PROP_POS_FRAMES,layer['at'])
         for i,row in enumerate(result['frames']):
@@ -103,7 +114,13 @@ def write_frames(base, folder, layer, width, height, *, cancel=lambda:None):
                 if reference is None:reference=current.copy()
                 if not row.get('visible',True):warped=np.zeros_like(canvas)
                 else:
-                    warped,pixels=composite(reference,current,canvas,px);occluded+=pixels
+                    art=canvas
+                    if c['style']=='lettering':
+                        # Reveal and conceal on the selected plane, not screen-space.
+                        from studio_mv_scene import title_asset
+                        ramp=max(1,min(18,n//3));progress=min(1.,i/ramp,(n-1-i)/ramp)
+                        art=canvas.copy();art[y0:y1+1,x0:x1+1]=title_asset(canvas[y0:y1+1,x0:x1+1],progress)
+                    warped,pixels=composite(reference,current,art,px);occluded+=pixels
                     if matte is not None:
                         foreground,coverage=matte.update(current)
                         if coverage<.003:

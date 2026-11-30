@@ -62,7 +62,7 @@ def publish(root, job, staged, *, frames, quality, revision, start, cancel=lambd
     """
     p = folder(root); staged = Path(staged)
     if (not isinstance(job, str) or not JOB.fullmatch(job) or quality not in QUALITIES
-            or type(frames) is not int or not 6 <= frames <= 120
+            or type(frames) is not int or not 6 <= frames <= 288
             or type(revision) is not int or revision < 0
             or type(start) not in (int, float) or not math.isfinite(start) or start < 0):
         raise ValueError('Invalid scene publication metadata')
@@ -102,7 +102,7 @@ def assets(root):
             if not JOB.fullmatch(job) or marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 4096:
                 continue
             r = json.loads(marker.read_text(encoding='utf-8')); n = r['frames']; dims = r['dimensions']
-            if (r['schema'] != 1 or r['job'] != job or type(n) is not int or not 6 <= n <= 120
+            if (r['schema'] != 1 or r['job'] != job or type(n) is not int or not 6 <= n <= 288
                     or r['quality'] not in QUALITIES or type(r['revision']) is not int or r['revision'] < 0
                     or type(r['source_start']) not in (int, float) or not math.isfinite(r['source_start']) or r['source_start'] < 0
                     or not isinstance(dims, list) or len(dims) != 2
