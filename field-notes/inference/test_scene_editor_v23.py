@@ -158,5 +158,24 @@ def test_scene_editor_browser(tmp_path):
             page.set_viewport_size({'width':1280,'height':900})
             page.locator('#seqUndo').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 2')")
             assert not page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()['state']['layers']
+            field('file').set_input_files({'name':'live.png','mimeType':'image/png','buffer':png()});field('upload').click()
+            page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('Artwork imported')")
+            field('columns').fill('1');field('rows').fill('1');field('camera').select_option('0')
+            field('frames').fill('8');field('start').fill('0.3333333333333');field('live').click()
+            page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 3')")
+            saved=page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()
+            assert saved['state']['layers'][0]['kind']=='participant' and saved['state']['layers'][0]['length']==10
+            rail.screenshot(path='scene-live-layer.png')
+            rail.get_by_role('button',name='Edit',exact=True).click()
+            page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('Editing live timeline layer')")
+            field('height').fill('.3');field('live').click()
+            page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 4')")
+            assert page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()['state']['layers'][0]['scene']['height']==.3
+            field('reference').click();field('image').wait_for(state='visible');panel.screenshot(path='scene-live-editor.png')
+            page.set_viewport_size({'width':860,'height':720});assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            panel.screenshot(path='scene-live-compact.png')
+            page.locator('#seqUndo').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 5')")
+            assert page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()['state']['layers'][0]['scene']['height']!=.3
+            assert page.request.get(f'http://127.0.0.1:{port}/api/projects/test/scene-shot').json()['revision']==6
             browser.close()
     finally:server.should_exit=True;thread.join(timeout=10)

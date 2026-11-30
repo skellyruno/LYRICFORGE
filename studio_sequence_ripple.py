@@ -8,6 +8,7 @@ import studio_timeline as tl
 
 
 def ripple(state, instruction, assets):
+    if any(x['kind']=='participant' for x in state['layers']):raise ValueError('Remove live participant layers before ripple editing; their source anchors must be reselected')
     events=[]
     base=tl.plan({k:v for k,v in assets.items() if v.get('has_video')},instruction,current=state['base'],events=events)
     layers=deepcopy(state['layers']); transitions=deepcopy(state['transitions']); report=[]

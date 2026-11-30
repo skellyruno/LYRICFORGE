@@ -34,7 +34,7 @@ def compare(actual,expected):
 
 
 def review(path,state,assets,width,height,*,cancel=lambda:None):
-    started=time.monotonic();rows=[];visuals=[x for x in state['layers'] if x['kind']=='visual']
+    started=time.monotonic();rows=[];visuals=[x for x in state['layers'] if x['kind']=='visual'];live_count=sum(x['kind']=='participant' for x in state['layers'])
     for i,x in enumerate(visuals[:6]):
         lo=x['at']+x.get('fade_in',x['fade'])+1;hi=x['at']+x['length']-x.get('fade_out',x['fade'])-1
         # Do not compare during intentional fades, covered layers or transitions.
@@ -50,4 +50,4 @@ def review(path,state,assets,width,height,*,cancel=lambda:None):
             except (OSError,ValueError,subprocess.TimeoutExpired):samples.append({'at_seconds':round(at/30,3),'status':'unavailable'})
         rows.append({'layer':x['id'],'asset':x['asset'],'samples':samples})
     counts={k:sum(s['status']==k for r in rows for s in r['samples']) for k in ('consistent','mismatch','unexpected_black','weak_visual_evidence','unavailable')}
-    return {'scope':'Two decoded sample frames per selected visual layer, up to six layers; not full decode or aesthetic certification.','layers':rows,'counts':counts,'unreviewed_layers':max(0,len(visuals)-6),'seconds':round(time.monotonic()-started,3),'needs_review':bool(counts['mismatch'] or counts['unexpected_black'] or counts['unavailable'] or counts['weak_visual_evidence'] or len(visuals)>6 or any(not r['samples'] for r in rows))}
+    return {'scope':'Two decoded sample frames per selected visual layer, up to six layers; not full decode or aesthetic certification.','layers':rows,'counts':counts,'unreviewed_layers':max(0,len(visuals)-6)+live_count,'unreviewed_participant_layers':live_count,'seconds':round(time.monotonic()-started,3),'needs_review':bool(counts['mismatch'] or counts['unexpected_black'] or counts['unavailable'] or counts['weak_visual_evidence'] or len(visuals)>6 or live_count or any(not r['samples'] for r in rows))}

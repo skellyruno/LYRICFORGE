@@ -1,10 +1,10 @@
-/* Optional independent shot composer. Never edits the saved multitrack sequence. */
+/* Independent shot composer with an explicit opt-in live sequence edit. */
 (() => {
 'use strict';
-window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatus, stageShot}) {
+window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatus, stageShot, stageLive}) {
     const $ = name => root.querySelector('[data-scene="'+name+'"]');
     const fields=['start','frames','x','y','end_x','end_y','height','anchor_x','anchor_y','light','shadow','camera','track_x','track_y','track_w','track_h','columns','rows'];
-    let state=null, project=null, busy=false, epoch=0, reference=null, regionCorner=null;
+    let state=null, project=null, busy=false, epoch=0, reference=null, regionCorner=null, liveEdit=null;
     function status(s){$('status').textContent=s;}
     function url(s=''){return '/api/projects/'+encodeURIComponent(project)+'/scene-shot'+s;}
     function current(t,id){return t===epoch&&id===project&&context().id===id;}
@@ -16,7 +16,11 @@ window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatu
         $('camera-values').hidden=!tracked; $('target').querySelector('option[value=region]').disabled=!tracked; if(!tracked&&$('target').value==='region'){$('target').value='first';regionCorner=null;}
         $('save').disabled=!ready||!$('asset').value;
         $('undo').disabled=!ready||!state?.can_undo;$('redo').disabled=!ready||!state?.can_redo;
-        $('preview').disabled=$('export').disabled=!ready||!state?.scene||dirty();
+        $('preview').disabled=$('export').disabled=!ready||!state?.scene||dirty()||!!liveEdit;
+        if(liveEdit){for(const k of ['save','undo','redo'])$(k).disabled=true;}
+        $('live').disabled=!ready||!stageLive||!$('asset').value;
+        $('live').textContent=liveEdit?'Update live layer':'Add live layer';
+        $('cancel-live').hidden=!liveEdit;$('cancel-live').disabled=!ready;
     }
     function draft(){const s={asset:$('asset').value};for(const k of fields)s[k]=k==='camera'?Number($(k).value):$(k).valueAsNumber;return s;}
     function dirty(){const s=state?.scene;if(!s)return true;const d=draft();return Object.keys(d).some(k=>d[k]!==s[k]);}
@@ -42,12 +46,28 @@ window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatu
         const t=epoch,id=project;busy=true;sync();
         try{await fn(t,id);}catch(e){if(current(t,id))status(e.message);}finally{if(current(t,id)){busy=false;sync();}}
     }
-    function reset(){epoch++;state=null;project=null;busy=false;$('file').value='';$('asset').replaceChildren();clearReference();clearOutput();status('Open a project to start.');sync();}
+    function reset(){epoch++;state=null;project=null;busy=false;liveEdit=null;$('file').value='';$('asset').replaceChildren();clearReference();clearOutput();status('Open a project to start.');sync();}
     async function load(){
         const id=context().id;if(!id){reset();return;}if(context().busy||busy)return;
         reset();project=id;await action(async(t,p)=>{status('Loading saved shot…');const s=await api(url());if(current(t,p))apply(s);});
     }
     $('refresh').onclick=load;
+    $('cancel-live').onclick=load;
+    $('live').onclick=()=>action(async(t,id)=>{
+        const saved=await stageLive(draft(),liveEdit);
+        if(!current(t,id))return;
+        liveEdit={id:saved.id,revision:saved.revision};
+        clearOutput();status('Live layer saved to timeline. Use sequence render to preview its effect, or edit placement and update.');
+    });
+    async function editLive(layer,revision){
+        if(busy||context().busy)return;
+        await load();
+        if(!state||project!==context().id||!state.assets.includes(layer.scene.asset)){status('Live artwork unavailable. Reload the project.');return;}
+        root.open=true;liveEdit={id:layer.id,revision};$('asset').value=layer.scene.asset;
+        for(const k of fields)$(k).value=layer.scene[k]??state.defaults[k];
+        clearReference();clearOutput();markers();sync();status('Editing live timeline layer · Update live layer to commit; separate shot unchanged.');
+        $('live').scrollIntoView({block:'nearest'});
+    }
     $('upload').onclick=()=>action(async(t,id)=>{
         const pending=draft(),revision=state.revision;const file=$('file').files[0];if(!file)throw Error('Choose a transparent PNG.');
         const form=new FormData();form.append('file',file);const r=await api(url('/asset'),{method:'POST',body:form});if(!current(t,id))return;
@@ -85,6 +105,6 @@ window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatu
     });
     for(const k of [...fields,'asset'])$(k).addEventListener('input',()=>{if(k==='start')clearReference();markers();clearOutput();sync();if(state)status('Unsaved placement.');});
     root.addEventListener('toggle',()=>{if(root.open&&context().id!==project)load();});
-    reset();return {reset,load,sync,ensure:()=>{if(root.open&&context().id!==project)load();}};
+    reset();return {reset,load,sync,editLive,ensure:()=>{if(root.open&&context().id!==project)load();}};
 };
 })();

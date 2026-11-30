@@ -7,6 +7,7 @@ import studio_edit as edit
 import studio_performance as perf
 import studio_sequence_quality as quality
 import studio_tracked_graphic as tracked
+import studio_mv_live_participant as live
 
 def run(args, cancel, timeout=1800):
     with tempfile.TemporaryFile() as err:
@@ -32,7 +33,7 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
         copy_picture=prepared is not None
         if copy_picture:base=prepared;progress(65)
         else:tl.render(state['base'],assets,base,width=width,height=height,check_cancel=cancel,progress=lambda n,t:progress(round(65*n/t)))
-        args=['-i',str(base)]; filters=['[0:v]setpts=PTS-STARTPTS[v0]','[0:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=N/SR/TB,apad,atrim=end_sample='+str(samples)+'[voice]'];video='v0';idx=1;audio=[];music=[];tracking=[]
+        args=['-i',str(base)]; filters=['[0:v]setpts=PTS-STARTPTS[v0]','[0:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=N/SR/TB,apad,atrim=end_sample='+str(samples)+'[voice]'];video='v0';idx=1;audio=[];music=[];tracking=[];participants=[]
         for i,x in enumerate(state['layers']):
             n=x['length'];at=x['at'];dur=n/30;label=f'l{i}'
             if x['kind']=='visual':
@@ -42,6 +43,12 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
                 if fi:f+=f',fade=t=in:s=0:n={fi}:alpha=1'
                 if fo:f+=f',fade=t=out:s={n-fo}:n={fo}:alpha=1'
                 filters.append(f+f',setpts=PTS+{at}/30/TB[{label}]')
+                filters.append(f'[{video}][{label}]overlay=eof_action=pass:repeatlast=0:enable=gte(t\\,{at}/30)*lt(t\\,{at+n}/30)[v{i+1}]');video=f'v{i+1}'
+            elif x['kind']=='participant':
+                shot=tmp/f'participant-{i}.mp4'
+                participants.append({'id':x['id'],**live.render(base,x,assets,shot,width,height,cancel=cancel)})
+                args+=['-i',str(shot)]
+                filters.append(f'[{idx}:v]format=yuva420p,trim=end_frame={n},setpts=PTS-STARTPTS+{at}/30/TB[{label}]')
                 filters.append(f'[{video}][{label}]overlay=eof_action=pass:repeatlast=0:enable=gte(t\\,{at}/30)*lt(t\\,{at+n}/30)[v{i+1}]');video=f'v{i+1}'
             elif x['kind']=='tracked':
                 folder=tmp/f'track-{i}'
@@ -101,4 +108,4 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
             fallback=f'{selected} failed during sequence encoding; retried on CPU'
             out.unlink(missing_ok=True);selected='libx264';encode(selected)
         cancel();review=quality.verify(out,total,width,height);seq.validate(state,assets);os.replace(out,target);progress(100)
-        return {"encoder":selected,"fallback":fallback,"gpu_scope":"No picture re-encode" if copy_picture else "Final H.264 encoding only","review":review,"tracking":tracking}
+        return {"encoder":selected,"fallback":fallback,"gpu_scope":"No picture re-encode" if copy_picture else "Final H.264 encoding only","review":review,"tracking":tracking,"participants":participants}

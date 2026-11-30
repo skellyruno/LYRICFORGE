@@ -6,6 +6,7 @@ import copy, json, math, os, re, tempfile, threading
 from pathlib import Path
 import studio_timeline as tl
 import studio_tracked_graphic as tracked
+import studio_mv_live_participant as live
 
 SCHEMA=1
 HISTORY=24
@@ -56,6 +57,8 @@ def validate(state,assets,*,check_versions=True):
             fi=integer(x.get('fade_in',x['fade']),0,n);integer(x.get('fade_out',x['fade']),0,n-fi)
         elif x['kind']=='tracked':
             tracked.validate(state,x)
+        elif x['kind']=='participant':
+            live.validate(state,x,assets)
         elif x['kind']=='music':
             bounds(x['asset'],x['offset'],n,'has_audio');gain(x['gain']);integer(x['fade_in'],0,n);integer(x['fade_out'],0,n-x['fade_in'])
             if type(x['duck']) is not bool:raise ValueError('Duck must be boolean')
@@ -63,6 +66,8 @@ def validate(state,assets,*,check_versions=True):
             if x['effect'] not in SFX:raise ValueError('Unsupported effect')
             gain(x['gain']);integer(x.get('offset',0),0,tl.MAX_FRAMES-n)
         else:raise ValueError('Unknown track kind')
+    participants=[x for x in state['layers'] if x['kind']=='participant']
+    if len(participants)>4 or sum(x['length'] for x in participants)>240:raise ValueError('Live participant budget: four layers and eight combined seconds')
     tracks=[x for x in state['layers'] if x['kind']=='tracked']
     if len(tracks)>8 or sum(x['length'] for x in tracks)>1800:raise ValueError('Tracking budget: eight graphics and 60 combined seconds per sequence')
     # One music bed at any instant; multiple independently editable clips allowed.
@@ -108,6 +113,7 @@ def apply(state,action,assets):
         common={'id':x['id'],'kind':typ,'at':x['at'],'length':x['length']}
         if typ=='visual': row={**common,'asset':x['asset'],'offset':x.get('offset',0),'fade':x.get('fade',0),**{k:x[k] for k in ('fade_in','fade_out') if k in x}}
         elif typ=='tracked': row={**common,**tracked.config(x)}
+        elif typ=='participant': row={**common,**live.config(x)}
         elif typ=='music': row={**common,'asset':x['asset'],'offset':x.get('offset',0),'gain':x.get('gain',.15),'fade_in':x.get('fade_in',0),'fade_out':x.get('fade_out',0),'duck':x.get('duck',True)}
         elif typ=='sfx': row={**common,'effect':x['effect'],'gain':x.get('gain',.12),'offset':x.get('offset',0)}
         else:raise ValueError('Unknown track kind')
