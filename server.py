@@ -5497,6 +5497,8 @@ app.include_router(research_compose.router)
 from studio_timeline_api import build_router as build_timeline_router
 app.include_router(build_timeline_router(project_dir=project_dir,read_project=read_project,broll_library=broll_library,probe_media=clips.probe_media,register_job=register_job,executor=executor,jobs=jobs,job_lock=job_lock,fail_job=fail_job,check_cancel=check_cancel,sanitize_settings=sanitize_settings))
 
+from studio_mv_scene_editor import build_router as build_scene_router
+app.include_router(build_scene_router(project_dir=project_dir,read_project=read_project,probe_media=clips.probe_media,register_job=register_job,executor=executor,jobs=jobs,job_lock=job_lock,fail_job=fail_job,check_cancel=check_cancel,sanitize_settings=sanitize_settings))
 from studio_sequence_api import build_router as build_sequence_router
 app.include_router(build_sequence_router(project_dir=project_dir,read_project=read_project,broll_library=broll_library,brand_asset=brand_asset,probe_media=clips.probe_media,register_job=register_job,executor=executor,jobs=jobs,job_lock=job_lock,fail_job=fail_job,check_cancel=check_cancel,sanitize_settings=sanitize_settings))
 

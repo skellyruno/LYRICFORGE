@@ -896,13 +896,14 @@ on('timelineModels','click',checkTimelineModels);
 on('timelineTranslate','click',translateTimeline);
 
 /* Saved sequence studio. Never alter V2 preview or legacy Auto-edit. */
-let seqState=null,seqAssets=[],seqEditId=null,seqEpoch=0,seqBusy=false;
+let seqState=null,seqAssets=[],seqEditId=null,seqEpoch=0,seqBusy=false,scenePanelController=null;
 const seqFrame=id=>Math.round(Number($(id).value)*30);
 const seqSecs=n=>(n/30).toFixed(2);
-function seqClear(){seqTrackInvalidate();++seqEpoch;seqState=null;seqAssets=[];seqEditId=null;for(const id of ['seqTracks','seqSuggestions','seqOutput','seqRipplePreview'])$(id).replaceChildren();$('seqStatus').textContent='Load the saved sequence.';seqDraw();}
+function seqClear(){scenePanelController?.reset();seqTrackInvalidate();++seqEpoch;seqState=null;seqAssets=[];seqEditId=null;for(const id of ['seqTracks','seqSuggestions','seqOutput','seqRipplePreview'])$(id).replaceChildren();$('seqStatus').textContent='Load the saved sequence.';seqDraw();}
 function seqAssetChoices(){const kind=$('seqKind').value,old=$('seqAsset').value;const choices=kind==='tracked'?[]:kind==='sfx'?['pop','whoosh','riser','impact']:seqAssets.filter(a=>a.id!=='source'&&(kind==='visual'?a.has_video:a.has_audio)).map(a=>a.id);$('seqAsset').replaceChildren(...choices.map(k=>{const a=seqAssets.find(x=>x.id===k);return new Option(a?.credit?`${a.credit.title} · ${a.approved_range[0]/30}–${a.approved_range[1]/30}s`:k,k)}));if(choices.includes(old))$('seqAsset').value=old;$('seqOffset').disabled=false;$('seqFade').disabled=kind==='sfx';$('seqFadeOut').disabled=kind==='sfx';$('seqGain').disabled=kind==='visual';$('seqDuck').disabled=kind!=='music';$('seqTracking').classList.toggle('hidden',kind!=='tracked');$('seqAsset').disabled=kind==='tracked';if(kind==='tracked'){for(const id of ['seqOffset','seqFade','seqFadeOut','seqGain'])$(id).disabled=true;}else seqTrackInvalidate();}
 function seqStopEdit(){seqTrackInvalidate();seqEditId=null;$('seqPut').textContent='Add layer';$('seqCancelEdit').classList.add('hidden');}
 function seqDraw(){
+ scenePanelController?.sync();scenePanelController?.ensure();
  const s=seqState,valid=!!s&&!s.media_error&&!seqBusy;for(const id of ['seqUndo','seqRedo','seqReset','seqRender','seqSetBase','seqPut','seqSuggest','seqFilm','seqSemantic','seqDocumentary','seqSetTransition'])$(id).disabled=!valid;
  $('seqUndo').disabled=!valid||!s?.can_undo;$('seqRedo').disabled=!valid||!s?.can_redo;$('seqReset').disabled=!s||seqBusy;$('seqTrackPreview').disabled=!valid||seqTrackFetching;
  if(!s)return;const state=s.state,total=state.base.frames,root=$('seqTracks');root.replaceChildren();
@@ -968,6 +969,7 @@ on('seqTrackMode','change',seqSceneHint);on('seqTrackDiscover','change',seqScene
 on('seqTrackStyle','change',()=>{if($('seqTrackStyle').value==='subject')$('seqTrackMode').value='pose';seqSceneHint();});
 on('seqModelRefresh','click',seqDetectModels);
 on('seqFootageUpload','click',seqUploadFootage);on('seqMusicUpload','click',seqUploadMusic);on('seqCut','change',seqCutChange);on('seqRefresh','click',seqLoad);on('seqUndo','click',()=>seqMutate({op:'undo'}));on('seqRedo','click',()=>seqMutate({op:'redo'}));on('seqReset','click',()=>{if(confirm('Reset saved sequence to original? Undo remains available.'))seqMutate({op:'reset'});});on('seqSetBase','click',seqPreviewRipple);on('seqKind','change',seqAssetChoices);on('seqCancelEdit','click',seqStopEdit);on('seqPut','click',()=>{const kind=$('seqKind').value,fade=seqFrame('seqFade'),x={id:seqEditId||'clip-'+crypto.randomUUID().replaceAll('-',''),kind,at:seqFrame('seqAt'),length:seqFrame('seqLength'),offset:seqFrame('seqOffset'),asset:$('seqAsset').value,effect:$('seqAsset').value,fade:0,fade_in:fade,fade_out:seqFrame('seqFadeOut'),gain:Number($('seqGain').value),duck:$('seqDuck').checked};if(kind==='tracked'){const format=$('seqFormat').value;Object.assign(x,{region:['seqTrackX','seqTrackY','seqTrackW','seqTrackH'].map(id=>Number($(id).value)),style:$('seqTrackStyle').value,mode:$('seqTrackMode').value,text:$('seqTrackText').value,aspect:format==='720p'||format==='1080p'?'landscape':format});}seqMutate({op:'put',layer:x});});on('seqSetTransition','click',()=>seqMutate({op:'transition',at:Number($('seqCut').value),kind:$('seqTransition').value,half:seqFrame('seqHalf')}));on('seqSuggest','click',()=>seqSuggest('direct'));on('seqFilm','click',()=>seqSuggest('film'));on('seqSemantic','click',()=>seqSuggest('semantic'));on('seqDocumentary','click',()=>seqSuggest('documentary'));on('seqRender','click',seqRender);
+if($('seqParticipantPanel')&&window.SkellySceneEditor)scenePanelController=window.SkellySceneEditor($('seqParticipantPanel'),{context:()=>({id:studio.id,busy:studio.busy||seqBusy}),api,post,runJob,showStatus});
 on('sequencePanel','toggle',()=>{if($('sequencePanel').open&&!seqState)seqLoad();});
 
 on('autoEditRun', 'click', runAutoEdit);

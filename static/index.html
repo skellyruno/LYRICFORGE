@@ -8,6 +8,7 @@
   <script>if(new URLSearchParams(location.search).get('desktop')==='1')document.documentElement.classList.add('desktop-mode');</script>
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="stylesheet" href="/static/autoclip.css" />
+  <link rel="stylesheet" href="/static/scene-participant.css" />
   <link rel="stylesheet" href="/static/welcome-brand.css" />
 </head>
 <body>
@@ -577,6 +578,18 @@
  <p id="seqSceneHint" class="clip-fine hidden"><strong>Scene decal · beta</strong> — Adapts to surface lighting, masks foreground differences and hides the graphic during brief tracking loss. 2D approximation.</p>
  <p class="clip-fine">Auto discovery checks up to the first 1.5s. Export verifies the full shot and rejects unresolved tracks. Export aspect must match.</p>
  </div>
+<details id="seqParticipantPanel" class="control-group">
+ <summary>Scene participant <small>· experimental shot composer</small></summary>
+ <p class="clip-fine">Place replaceable transparent artwork in one shot of the original recording. Depth, lighting and contact shading are approximations. This exports a separate clip; it does not change the saved timeline. Optional local depth model required.</p>
+ <div class="preset-bar"><label>Transparent PNG <input data-scene="file" type="file" accept="image/png"/></label><button data-scene="refresh" type="button" class="ghost-btn">Reload shot</button><button data-scene="upload" type="button" class="ghost-btn">Import artwork</button><label>Artwork <select data-scene="asset"></select></label></div>
+ <div class="preset-bar"><label>Source in (s) <input data-scene="start" type="number" min="0" step=".0416667" value="0"/></label><label>Frames (24 fps) <input data-scene="frames" type="number" min="6" max="120" step="1" value="24"/></label><button data-scene="reference" type="button" class="ghost-btn">Load source frame</button><label>Click to set <select data-scene="target"><option value="first">Start contact</option><option value="last">End contact</option><option value="depth">Depth anchor</option></select></label></div>
+ <div data-scene="picture" hidden style="position:relative;max-width:640px;margin:8px auto;cursor:crosshair;overflow:hidden"><img data-scene="image" alt="Original shot reference for selecting contact and depth points" draggable="false" style="display:block;width:100%;height:auto;pointer-events:none"/><span data-scene="first" style="position:absolute;transform:translate(-50%,-50%);background:#216957;color:white;border:1px solid white;border-radius:50%;width:22px;height:22px;text-align:center;line-height:20px;pointer-events:none">S</span><span data-scene="last" style="position:absolute;transform:translate(-50%,-50%);background:#365ba1;color:white;border:1px solid white;border-radius:50%;width:22px;height:22px;text-align:center;line-height:20px;pointer-events:none">E</span><span data-scene="depth" style="position:absolute;transform:translate(-50%,-50%);background:#906331;color:white;border:1px solid white;border-radius:50%;width:22px;height:22px;text-align:center;line-height:20px;pointer-events:none">D</span></div>
+ <p class="clip-fine scene-help">S / E = contact positions. D = unobstructed depth reference at the intended distance. Select a stable shot; cuts, ambiguous depth and clipped placements are rejected.</p>
+ <strong class="scene-section-label">Motion</strong><div class="preset-bar scene-values"><label>Start X <input data-scene="x" type="number" min=".01" max=".99" step=".01" value=".4"/></label><label>Start Y <input data-scene="y" type="number" min=".01" max=".99" step=".01" value=".8"/></label><label>End X <input data-scene="end_x" type="number" min=".01" max=".99" step=".01" value=".45"/></label><label>End Y <input data-scene="end_y" type="number" min=".01" max=".99" step=".01" value=".8"/></label><label>Height <input data-scene="height" type="number" min=".05" max=".85" step=".01" value=".35"/></label></div>
+ <strong class="scene-section-label">Environment</strong><div class="preset-bar scene-values"><label>Depth X <input data-scene="anchor_x" type="number" min="0" max="1" step=".01" value=".25"/></label><label>Depth Y <input data-scene="anchor_y" type="number" min="0" max="1" step=".01" value=".75"/></label><label>Light match <input data-scene="light" type="number" min="0" max="1" step=".05" value=".6"/></label><label>Contact shade <input data-scene="shadow" type="number" min="0" max=".6" step=".05" value=".25"/></label></div>
+ <div class="preset-bar"><button data-scene="save" type="button" class="ghost-btn">Save shot</button><button data-scene="undo" type="button" class="ghost-btn">Undo shot</button><button data-scene="redo" type="button" class="ghost-btn">Redo shot</button><button data-scene="preview" type="button" class="ghost-btn">Render preview</button><label>Export <select data-scene="quality"><option value="720p">720p</option><option value="1080p">1080p</option></select></label><button data-scene="export" type="button" class="primary-btn">Export shot</button></div>
+ <p data-scene="status" class="clip-fine" role="status" aria-live="polite"></p><div data-scene="output"></div>
+</details>
  <div class="preset-bar"><label>Base cut <select id="seqCut"></select></label><label>Transition <select id="seqTransition"><option value="dip">Dip to black</option><option value="cut">Hard cut</option></select></label><label>Half duration (s) <input type="number" id="seqHalf" value="0.2" min="0.034" step="0.033333"/></label><button type="button" class="ghost-btn" id="seqSetTransition">Set transition</button></div>
  <label for="seqIntent">Creative direction</label><input id="seqIntent" type="text" maxlength="500" placeholder="Make this more cinematic; build tension before reveal at 0:12" style="width:100%;box-sizing:border-box"/>
  <div class="preset-bar"><label>Creative planner <select id="seqModel"><option value="">Direct analysis (no model)</option></select></label><button type="button" class="ghost-btn" id="seqModelRefresh">Detect local models</button></div><p id="seqModelStatus" class="clip-fine" role="status"></p>
@@ -691,6 +704,7 @@
     </section></div>
   </div>
   <script src="/static/app.js"></script>
+  <script src="/static/scene-participant.js"></script>
   <script src="/static/autoclip.js"></script>
   <script src="/static/make.js"></script>
   <script src="/static/quick-create.js"></script>

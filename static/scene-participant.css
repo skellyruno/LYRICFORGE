@@ -1,0 +1,12 @@
+#seqParticipantPanel{width:100%;min-width:0;box-sizing:border-box;flex-basis:100%}
+#seqParticipantPanel .preset-bar{align-items:flex-end;gap:8px}
+#seqParticipantPanel .preset-bar label{min-width:0;max-width:100%}
+#seqParticipantPanel .preset-bar input[type=number]{width:88px;max-width:100%;box-sizing:border-box}
+#seqParticipantPanel .preset-bar input[type=file]{width:238px;max-width:100%;box-sizing:border-box}
+#seqParticipantPanel .preset-bar select{max-width:100%;box-sizing:border-box}
+#seqParticipantPanel [data-scene=output]{display:grid;gap:8px;min-width:0}
+#seqParticipantPanel [data-scene=status]{overflow-wrap:anywhere}
+#seqParticipantPanel .scene-section-label{display:block;margin:8px 0 5px;color:#cdd9ce;font-size:11px}
+#seqParticipantPanel .scene-values{border-bottom:0;padding-bottom:4px}
+#seqParticipantPanel .scene-help{margin:8px 0 4px}
+#seqParticipantPanel [data-scene=status]{margin-top:8px}

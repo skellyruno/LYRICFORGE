@@ -1,0 +1,76 @@
+/* Optional independent shot composer. Never edits the saved multitrack sequence. */
+(() => {
+'use strict';
+window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatus}) {
+    const $ = name => root.querySelector('[data-scene="'+name+'"]');
+    const fields=['start','frames','x','y','end_x','end_y','height','anchor_x','anchor_y','light','shadow'];
+    let state=null, project=null, busy=false, epoch=0, reference=null;
+    function status(s){$('status').textContent=s;}
+    function url(s=''){return '/api/projects/'+encodeURIComponent(project)+'/scene-shot'+s;}
+    function current(t,id){return t===epoch&&id===project&&context().id===id;}
+    function sync(){
+        const ready=!!state&&!busy&&!context().busy;
+        for(const k of ['upload','reference','save','undo','redo','preview','export',...fields,'asset','file','target','quality'])$(k).disabled=!ready;
+        $('refresh').disabled=busy||!context().id||context().busy;
+        $('save').disabled=!ready||!$('asset').value;
+        $('undo').disabled=!ready||!state?.can_undo;$('redo').disabled=!ready||!state?.can_redo;
+        $('preview').disabled=$('export').disabled=!ready||!state?.scene||dirty();
+    }
+    function draft(){const s={asset:$('asset').value};for(const k of fields)s[k]=$(k).valueAsNumber;return s;}
+    function dirty(){const s=state?.scene;if(!s)return true;const d=draft();return Object.keys(d).some(k=>d[k]!==s[k]);}
+    function markers(){
+        for(const [k,x,y] of [['first','x','y'],['last','end_x','end_y'],['depth','anchor_x','anchor_y']]){
+            const m=$(k);m.style.left=(100*Number($(x).value))+'%';m.style.top=(100*Number($(y).value))+'%';
+        }
+    }
+    function clearReference(){reference=null;$('picture').hidden=true;$('image').removeAttribute('src');}
+    function clearOutput(){$('output').replaceChildren();}
+    function apply(s){
+        state=s;const v=s.scene||s.defaults;
+        $('asset').replaceChildren(new Option('Choose artwork',''),...s.assets.map((a,i)=>new Option('Artwork '+(i+1)+' · '+a.slice(0,8),a)));
+        $('asset').value=v.asset||s.assets[0]||'';
+        for(const k of fields)$(k).value=v[k];
+        $('start').max=Math.max(0,s.duration-.25);markers();if(reference!==Number($('start').value))clearReference();clearOutput();
+        status('Scene revision '+s.revision+' · '+(s.scene?'saved':'not saved')+' · source '+s.duration.toFixed(2)+'s');sync();
+    }
+    async function action(fn){
+        if(busy||!project||context().busy)return;
+        const t=epoch,id=project;busy=true;sync();
+        try{await fn(t,id);}catch(e){if(current(t,id))status(e.message);}finally{if(current(t,id)){busy=false;sync();}}
+    }
+    function reset(){epoch++;state=null;project=null;busy=false;$('file').value='';$('asset').replaceChildren();clearReference();clearOutput();status('Open a project to start.');sync();}
+    async function load(){
+        const id=context().id;if(!id){reset();return;}if(context().busy||busy)return;
+        reset();project=id;await action(async(t,p)=>{status('Loading saved shot…');const s=await api(url());if(current(t,p))apply(s);});
+    }
+    $('refresh').onclick=load;
+    $('upload').onclick=()=>action(async(t,id)=>{
+        const pending=draft(),revision=state.revision;const file=$('file').files[0];if(!file)throw Error('Choose a transparent PNG.');
+        const form=new FormData();form.append('file',file);const r=await api(url('/asset'),{method:'POST',body:form});if(!current(t,id))return;
+        const s=await api(url());if(!current(t,id))return;apply(s);if(s.revision===revision)for(const k of fields)$(k).value=Number.isFinite(pending[k])?pending[k]:s.defaults[k];$('asset').value=r.asset;markers();$('file').value='';status('Artwork imported. Set placement and save.');
+    });
+    $('reference').onclick=()=>action(async(t,id)=>{
+        const start=Number($('start').value),r=await post(url('/reference'),{start});if(!current(t,id)||start!==Number($('start').value))return;
+        reference=start;$('image').src='data:image/jpeg;base64,'+r.image;$('picture').hidden=false;markers();status('Select a marker, then click on the source frame.');
+    });
+    $('picture').onclick=e=>{
+        if(busy||reference===null)return;const rect=$('image').getBoundingClientRect();if(!rect.width||!rect.height)return;
+        const clamp=v=>Math.max(.01,Math.min(.99,v)).toFixed(3);const [x,y]=({first:['x','y'],last:['end_x','end_y'],depth:['anchor_x','anchor_y']})[$('target').value];
+        $(x).value=clamp((e.clientX-rect.left)/rect.width);$(y).value=clamp((e.clientY-rect.top)/rect.height);markers();clearOutput();sync();status('Placement changed. Save to render.');
+    };
+    for(const k of ['save','undo','redo'])$(k).onclick=()=>action(async(t,id)=>{
+        const body={revision:state.revision,op:k};if(k==='save')body.scene=draft();const s=await post(url('/edit'),body);if(current(t,id))apply(s);
+    });
+    for(const k of ['preview','export'])$(k).onclick=()=>action(async(t,id)=>{
+        if(dirty())throw Error('Save your placement first.');const quality=k==='preview'?'preview':$('quality').value;
+        status('Rendering '+quality+' · optional local depth model required…');clearOutput();const r=await post(url('/render'),{revision:state.revision,quality});
+        const j=await runJob(r.job_id,job=>{if(current(t,id))showStatus($('status'),job);});
+        if(!current(t,id))return;const o=j.outputs;if(o.revision!==state.revision)return;
+        const video=document.createElement('video');video.controls=true;video.preload='metadata';video.src=o.video;video.style.cssText='width:100%;max-height:360px';
+        const link=document.createElement('a');link.href=o.video;link.download='SkellyMotion-Scene.mp4';link.textContent='Download '+quality+' shot';$('output').append(video,link);status('Rendered '+o.report.frames+' frames · '+quality+' · original recording unchanged.');
+    });
+    for(const k of [...fields,'asset'])$(k).addEventListener('input',()=>{if(k==='start')clearReference();markers();clearOutput();sync();if(state)status('Unsaved placement.');});
+    root.addEventListener('toggle',()=>{if(root.open&&context().id!==project)load();});
+    reset();return {reset,load,sync,ensure:()=>{if(root.open&&context().id!==project)load();}};
+};
+})();
