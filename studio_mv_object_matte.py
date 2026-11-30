@@ -73,13 +73,16 @@ class PatchObjectMatte:
         return clean.astype(np.float32),{'area':area,'foreground_seed_fraction':fg_count/(h*w),'background_seed_fraction':bg_count/(h*w),'removed_pixels':int(m.sum()-main_area)},d
 
 
-def isolate_shot(frames,matte,*,memory,object_name,require_complete=True,cancel=lambda:None):
+def isolate_shot(frames,matte,*,memory,object_name,require_complete=True,proposals=None,cancel=lambda:None):
     """Fresh model matte each frame, bounded same-region shot, fail closed on loss.
     Explicit selected region and calibrated fictional-object retrieval are required.
     Caller must preflight before publishing anything.
     """
     if not 2<=len(frames)<=120:raise ValueError('Object shot must contain 2–120 frames')
     if not isinstance(object_name,str) or object_name not in memory.policy:raise ValueError('Calibrate the selected fictional object first')
+    if proposals is not None:
+        from studio_mv_part_crop_memory import PartCropMemory
+        if not isinstance(memory,PartCropMemory) or len(proposals)!=len(frames):raise ValueError('Matte-guided recognition requires a calibrated part crop memory and one proposal per frame')
     previous=None;old_gray=None;out=[];rows=[];shape=frames[0].shape
     if len(shape)!=3 or shape[2]!=3 or min(shape[:2])<32 or max(shape[:2])>1920 or len(frames)*shape[0]*shape[1]>32_000_000:raise ValueError('Invalid or excessive object shot size')
     for i,frame in enumerate(frames):
@@ -88,9 +91,15 @@ def isolate_shot(frames,matte,*,memory,object_name,require_complete=True,cancel=
         h,w=frame.shape[:2];s=min(1.,320/max(h,w));size=(round(w*s),round(h*s))
         gray=cv.cvtColor(cv.resize(frame,size,interpolation=cv.INTER_AREA),cv.COLOR_BGR2GRAY)
         if old_gray is not None and np.mean(cv.absdiff(cv.resize(old_gray,(96,54)),cv.resize(gray,(96,54))))/255>.18:raise ValueError('Object shot cut')
-        match=memory.query(frame)
-        if match is None or match['object']!=object_name:raise ValueError('Selected object recognition rejected')
-        mask,report,_=matte.predict(frame,require_complete=require_complete)
+        if proposals is None:
+            match=memory.query(frame)
+            if match is None or match['object']!=object_name:raise ValueError('Selected object recognition rejected')
+            mask,report,_=matte.predict(frame,require_complete=require_complete)
+        else:
+            mask,report,_=matte.predict(frame,require_complete=require_complete)
+            match=memory.query_matte(frame,mask,proposals[i])
+            if match is None or match['object']!=object_name:raise ValueError('Speculative matte recognition or localization agreement rejected')
+            report['recognition_crop']=match['recognition_crop']
         report['object_score']=float(match['score'])
         small=cv.resize(mask,size,interpolation=cv.INTER_AREA)
         if previous is not None:
