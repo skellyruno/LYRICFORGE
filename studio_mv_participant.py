@@ -66,14 +66,15 @@ class Participant:
     Fail closed on cuts, ambiguous planes, clipping or abrupt visibility loss.
     """
     def __init__(self):
-        self.gray=None;self.gain=None;self.visibility=None;self.failed=False;self.geometry=None
+        self.gray=None;self.gain=None;self.visibility=None;self.failed=False;self.geometry=None;self.exposure_mode=None
 
-    def render(self,frame,depth,asset,placement,anchor,*,shadow=.25,light=.6,opacity=1.,registration=None,contact_lock=False):
+    def render(self,frame,depth,asset,placement,anchor,*,shadow=.25,light=.6,opacity=1.,registration=None,contact_lock=False,exposure_match=False):
         if self.failed:raise ValueError('Participant shot already rejected')
-        try:return self._render(frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock)
+        try:return self._render(frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock,exposure_match)
         except ValueError:self.failed=True;raise
 
-    def _render(self,frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock):
+    def _render(self,frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock,exposure_match):
+        if type(exposure_match) is not bool or (self.exposure_mode is not None and self.exposure_mode!=exposure_match):raise ValueError('Invalid or changed exposure match mode')
         if frame.dtype!=np.uint8 or frame.ndim!=3 or frame.shape[2]!=3 or not 32<=min(frame.shape[:2]) or max(frame.shape[:2])>1920:
             raise ValueError('Invalid participant picture')
         h,w=frame.shape[:2];d=np.asarray(depth,dtype=np.float32)
@@ -97,7 +98,7 @@ class Participant:
         geometry=(frame.shape,asset.shape,tuple(registration) if registration is not None else None)
         if self.geometry is not None and geometry!=self.geometry:raise ValueError('Participant registration changed')
         if type(contact_lock) is not bool or (contact_lock and registration is None):raise ValueError('Contact lock requires stable animated registration')
-        crop=asset[t:b,l:r].astype(np.float32)/255
+        source_crop=asset[t:b,l:r];crop=source_crop.astype(np.float32)/255
         ch,cw=crop.shape[:2];th=round(h*height);tw=max(1,round(th*cw/ch));left=round(x*w-tw/2);bottom=round(y*h);top=bottom-th
         # Align a supported lower silhouette (not an isolated faint hair/noise pixel).
         # Keep the union registration scale. Explicit opt-in only for planted poses.
@@ -124,8 +125,28 @@ class Participant:
         rr=max(r,round(min(h,w)*.07));s=np.s_[max(0,py-rr):py+rr+1,max(0,px-rr):px+rr+1];valid=np.abs(d[s]-level)<.085
         if valid.sum()<32:raise ValueError('Insufficient participant lighting support')
         color=np.median(frame[s][valid].astype(np.float32)/255,axis=0);lum=float(np.mean(color));chroma=color/max(lum,.06)
-        target=np.clip((.55+lum*.75)*np.clip(chroma,.78,1.22),.45,1.25);gain=target if self.gain is None else .8*self.gain+.2*target
-        layer[:,:,:3]=np.minimum(layer[:,:,:3]*(1-light+light*gain),layer[:,:,3:4])*opacity;layer[:,:,3]*=opacity
+        if exposure_match:
+            # Scene-referred attenuation heuristic in linear-light RGB, not a
+            # recovered illuminant. Use solid source alpha and local depth support.
+            def linear(v):return np.where(v<=.04045,v/12.92,((v+.055)/1.055)**2.4)
+            weights=np.array([.0722,.7152,.2126],np.float32)
+            solid=source_crop;opaque=solid[:,:,3]>=166
+            if np.count_nonzero(opaque)<16:raise ValueError('Insufficient exposure artwork support')
+            source_luma=float(np.percentile(linear(solid[:,:,:3][opaque].astype(np.float32)/255)@weights,90))
+            env_luma=float(np.percentile(linear(frame[s][valid].astype(np.float32)/255)@weights,90))
+            ratio=np.clip(1.5*env_luma/max(source_luma,.001),.015,1.)
+            env=linear(color);tint=np.clip(env/max(float(env@weights),.001),.8,1.2)
+            target=np.clip(ratio*tint,.015,1.)
+            gain=target if self.gain is None else .8*self.gain+.2*target
+            if light:
+                straight=np.divide(layer[:,:,:3],layer[:,:,3:4],out=np.zeros_like(layer[:,:,:3]),where=layer[:,:,3:4]>1e-6)
+                rgb=linear(np.clip(straight,0,1))*(1-light+light*gain)
+                srgb=np.where(rgb<=.0031308,12.92*rgb,1.055*np.power(rgb,1/2.4)-.055)
+                layer[:,:,:3]=np.clip(srgb,0,1)*layer[:,:,3:4]
+            layer[:,:,:3]*=opacity;layer[:,:,3]*=opacity
+        else:
+            target=np.clip((.55+lum*.75)*np.clip(chroma,.78,1.22),.45,1.25);gain=target if self.gain is None else .8*self.gain+.2*target
+            layer[:,:,:3]=np.minimum(layer[:,:,:3]*(1-light+light*gain),layer[:,:,3:4])*opacity;layer[:,:,3]*=opacity
         # Work only inside the union of the subject and the bounded contact shadow.
         # A seven-sigma Gaussian tail is below 2.3e-11 (far below 8-bit precision).
         sx,sy=max(2,tw*.29),max(2,th*.035)
@@ -148,5 +169,5 @@ class Participant:
         local_sl=np.s_[top-t0:bottom-t0,left-l0:left-l0+tw]
         out[local_sl]=layer[:,:,:3]*v+out[local_sl]*(1-alpha)
         result=frame.copy();result[roi]=np.rint(np.clip(out,0,1)*255).astype(np.uint8)
-        self.gray=gray;self.gain=gain;self.visibility=visible;self.geometry=geometry
+        self.gray=gray;self.gain=gain;self.visibility=visible;self.geometry=geometry;self.exposure_mode=exposure_match
         return result,{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support,'contact_offset_px':offset,'contact_footprints':len(footprints)}

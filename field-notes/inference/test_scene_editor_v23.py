@@ -178,5 +178,22 @@ def test_scene_editor_browser(tmp_path):
             page.locator('#seqUndo').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 5')")
             assert page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()['state']['layers'][0]['scene']['height']!=.3
             assert page.request.get(f'http://127.0.0.1:{port}/api/projects/test/scene-shot').json()['revision']==6
+            field('cancel-live').click()
+            page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 6')")
+            field('camera').select_option('2');field('exposure').select_option('1')
+            assert field('surface-hint').is_visible() and not field('tracking-hint').is_visible()
+            field('save').click();page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 7')")
+            assert page.request.get(f'http://127.0.0.1:{port}/api/projects/test/scene-shot').json()['scene']['camera']==2
+            field('undo').click();page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 8')")
+            assert field('camera').input_value()=='1' and field('exposure').input_value()=='0'
+            field('redo').click();page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 9')")
+            assert field('camera').input_value()=='2' and field('exposure').input_value()=='1'
+            page.set_viewport_size({'width':1280,'height':900})
+            field('reference').click();field('image').wait_for(state='visible')
+            page.wait_for_function("document.querySelector('[data-scene=image]').naturalWidth>0")
+            panel.screenshot(path='scene-stationary-editor.png')
+            page.set_viewport_size({'width':860,'height':720})
+            assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            panel.screenshot(path='scene-stationary-compact.png')
             browser.close()
     finally:server.should_exit=True;thread.join(timeout=10)

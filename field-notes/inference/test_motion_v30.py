@@ -30,7 +30,7 @@ def test_long_live_clock_and_render(tmp_path):
         probe=subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-count_frames','-show_entries','stream=nb_read_frames','-of','csv=p=0',str(output)]);assert int(probe)==count
     with pytest.raises(ValueError):clock({**scene,'frames':124})
     with pytest.raises(ValueError):clock({**scene,'frames':292,'columns':1,'rows':1})
-    old=dict(scene);old.pop('contact');assert validate_scene(old,root/'participant-shots',13)['contact']==0
+    old=dict(scene);old.pop('contact');old.pop('exposure');assert validate_scene(old,root/'participant-shots',13)['contact']==0
 
 def test_contact_lock_and_default():
     frame=np.full((180,320,3),90,np.uint8);depth=Depth().infer(frame);asset=np.zeros((100,50,4),np.uint8);asset[8:79,12:38]=[20,55,240,255]

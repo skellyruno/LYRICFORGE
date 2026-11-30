@@ -123,7 +123,17 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                         if mode=='participant':
                             from studio_scene_depth import RelativeDepth,TemporalDepth
                             if depth_model is None:depth_model=depth_factory() if depth_factory else RelativeDepth()
-                            depth=TemporalDepth(depth_model);participant=Participant()
+                            depth=TemporalDepth(depth_model);participant=Participant();static=None
+                            if 'static_surface' in cfg:
+                                if 'track_region' in cfg:raise ValueError('Stationary surface cannot use camera tracking')
+                                from studio_mv_static_surface import StaticSurfaceDepth
+                                def frames():
+                                    for i in range(n):
+                                        cancel();ok,f=cap.read()
+                                        if not ok or f.shape!=(h,w,3) or int(round(cap.get(cv.CAP_PROP_POS_FRAMES)))!=start+i+1:raise ValueError('Incomplete stationary source')
+                                        yield f
+                                static=StaticSurfaceDepth(depth_model,frames(),cfg['static_surface'],cancel=cancel);depth=static
+                                if not cap.set(cv.CAP_PROP_POS_FRAMES,start) or int(round(cap.get(cv.CAP_PROP_POS_FRAMES)))!=start:raise ValueError('Cannot rewind stationary source')
                             if name in sprite_paths and len(sprite_paths[name])!=n:raise ValueError('Sprite count must match participant shot')
                             if cfg['motion'][0][0]!=0 or cfg['motion'][-1][0]!=n-1:raise ValueError('Participant motion must bracket shot')
                             stats['contact_support']=[];stats['contact_offset']=[];stats['contact_footprints']=[];stats['depth_levels']=[];participant_motion=None
@@ -153,7 +163,9 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                                 art=cv.imread(str(sprite_paths[name][j]),cv.IMREAD_UNCHANGED) if name in sprite_paths else assets[name]
                                 if art is None:raise ValueError('Unreadable participant sprite')
                                 pos,anchor=participant_motion[j] if participant_motion is not None else (motion_at(cfg['motion'],j),cfg['depth_anchor'])
-                                result,metrics=participant.render(frame,d,art,pos,anchor,shadow=cfg.get('shadow',.25),light=cfg.get('light',.6),opacity=cfg.get('opacity',1.),registration=cfg.get('registration'),contact_lock=cfg.get('contact_lock',False))
+                                if static is not None:static.check_placement(art,pos,anchor,cfg.get('registration'),cfg.get('contact_lock',False))
+                                result,metrics=participant.render(frame,d,art,pos,anchor,shadow=cfg.get('shadow',.25),light=cfg.get('light',.6),opacity=cfg.get('opacity',1.),registration=cfg.get('registration'),contact_lock=cfg.get('contact_lock',False),exposure_match=cfg.get('exposure_match',False))
+                                if static is not None:static.verify_output(frame,result)
                                 stats['visibility'].append(metrics['visible']);stats['contact_support'].append(metrics['contact_support']);stats['contact_offset'].append(metrics['contact_offset_px']);stats['contact_footprints'].append(metrics['contact_footprints']);stats['depth_levels'].append(metrics['depth'])
                             elif mode=='radial':
                                 row=choose(performer.detect(frame,'pose'),region);alpha=selected_subject(frame,row);alpha,_=matte.update(frame,alpha);region=row['region']
@@ -162,6 +174,7 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                             elif mode=='warp':result=warp_environment(frame,cfg.get('amount',.10),t*2*math.pi)
                             proc.stdin.write(np.ascontiguousarray(result).tobytes());written+=1
                     finally:cap.release()
+                    if mode=='participant' and static is not None:stats['stationary_surface']=static.report()
                     values=stats.pop('visibility')
                     if values:stats.update(min_visible=min(values),max_visible=max(values))
                     if 'contact_support' in stats:

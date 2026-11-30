@@ -88,8 +88,8 @@ def render(base, layer, assets, output, width, height, *, cancel=lambda: None, d
     scene = layer['scene']; n = layer['length']; _, expected = clock(scene)
     if n != expected: raise ValueError('Live participant render clock mismatch')
     art = Path(assets[layer['asset']]['path']); output = Path(output)
-    cfg = dict(mode='participant',asset=str(art),motion=[[0,scene['x'],scene['y'],scene['height']],[n-1,scene['end_x'],scene['end_y'],scene['height']]],depth_anchor=[scene['anchor_x'],scene['anchor_y']],light=scene['light'],shadow=scene['shadow'],contact_lock=bool(scene.get('contact',0)))
-    if scene.get('camera',0): cfg['track_region']=[scene[k] for k in ('track_x','track_y','track_w','track_h')]
+    cfg = dict(mode='participant',asset=str(art),motion=[[0,scene['x'],scene['y'],scene['height']],[n-1,scene['end_x'],scene['end_y'],scene['height']]],depth_anchor=[scene['anchor_x'],scene['anchor_y']],light=scene['light'],shadow=scene['shadow'],contact_lock=bool(scene.get('contact',0)),exposure_match=bool(scene.get('exposure',0)))
+    if scene.get('camera',0): cfg['static_surface' if scene['camera']==2 else 'track_region']=[scene[k] for k in ('track_x','track_y','track_w','track_h')]
     with tempfile.TemporaryDirectory(prefix='.live-participant-',dir=output.parent) as temp:
         if scene.get('columns',1)*scene.get('rows',1)>1:
             sprites,reg=atlas_frames(cfg.pop('asset'),scene['columns'],scene['rows'],scene['frames'],folder=temp,cancel=cancel)
