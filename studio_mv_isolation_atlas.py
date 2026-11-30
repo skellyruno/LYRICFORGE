@@ -56,3 +56,21 @@ def export_isolation_atlas(frames,matte,*,memory,object_name,output,edge_radius=
         _,reg=atlas_frames(p,c,nr,n,cancel=cancel)
         cancel();os.replace(p,output)
     return {'frames':n,'fps':24,'columns':c,'rows':nr,'tile_size':[tw,th],'source_crop':[l,t,r,b],'registration':reg,'min_object_score':min(x['object_score'] for x in rows),'min_mask_agreement':min(x['mask_agreement'] for x in rows[1:]),'min_flow_consistency':min(x['flow_consistency'] for x in rows[1:])}
+
+
+def export_localized_atlas(frames,locator,matte,*,memory,object_name,output,edge_radius=3,cancel=lambda:None):
+    """Research-only automatic ROI preflight followed by unchanged strict atlas export.
+
+    No fallback to a guessed crop, no per-frame recentering, no output on rejection.
+    The locator and the crop memory require independent calibration.
+    """
+    from studio_mv_object_locator import locate_shot
+    if locator.name!=object_name or object_name not in memory.policy:raise ValueError('Calibrate the selected fictional object first')
+    box,rows=locate_shot(frames,locator,cancel=cancel)
+    x,y,X,Y=box
+    result=export_isolation_atlas([f[y:Y,x:X] for f in frames],matte,memory=memory,object_name=object_name,output=output,edge_radius=edge_radius,cancel=cancel)
+    result['automatic_roi']=list(box)
+    result['min_localization_score']=min(r['score'] for r in rows)
+    from studio_mv_object_locator import iou
+    result['min_localization_overlap']=min(iou(a['box'],b['box']) for a,b in zip(rows,rows[1:]))
+    return result
