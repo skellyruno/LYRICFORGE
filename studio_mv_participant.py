@@ -66,9 +66,10 @@ class Participant:
         px,py=round(ax*(w-1)),round(ay*(h-1));r=max(2,round(min(h,w)*.018))
         patch=d[max(0,py-r):py+r+1,max(0,px-r):px+r+1];lo,level,hi=np.percentile(patch,[10,50,90])
         if hi-lo>.10:raise ValueError('Ambiguous participant anchor')
-        occ=np.clip((d-level-.055)/.065,0,1);occ=occ*occ*(3-2*occ)
         crop[:,:,:3]*=crop[:,:,3:4];layer=cv.resize(crop,(tw,th),interpolation=cv.INTER_AREA if th<ch else cv.INTER_LINEAR)
-        sl=np.s_[top:bottom,left:left+tw];a=layer[:,:,3];ink=float(a.sum());visible=float(np.sum(a*(1-occ[sl]))/max(ink,1e-6))
+        sl=np.s_[top:bottom,left:left+tw];a=layer[:,:,3];ink=float(a.sum())
+        occ=np.clip((d[sl]-level-.055)/.065,0,1);occ=occ*occ*(3-2*occ)
+        visible=float(np.sum(a*(1-occ))/max(ink,1e-6))
         if ink<16 or visible<.18 or self.visibility is not None and abs(visible-self.visibility)>.20:raise ValueError('Unstable participant visibility')
         # Estimate environment color only from pixels near the anchor depth.
         rr=max(r,round(min(h,w)*.07));s=np.s_[max(0,py-rr):py+rr+1,max(0,px-rr):px+rr+1];valid=np.abs(d[s]-level)<.085
@@ -76,18 +77,25 @@ class Participant:
         color=np.median(frame[s][valid].astype(np.float32)/255,axis=0);lum=float(np.mean(color));chroma=color/max(lum,.06)
         target=np.clip((.55+lum*.75)*np.clip(chroma,.78,1.22),.45,1.25);gain=target if self.gain is None else .8*self.gain+.2*target
         layer[:,:,:3]=np.minimum(layer[:,:,:3]*(1-light+light*gain),layer[:,:,3:4])*opacity;layer[:,:,3]*=opacity
-        base=frame.astype(np.float32)/255;out=base.copy()
-        # Contact shading only near explicit contact point, on depth-compatible ground.
-        # No cast shadow on nearer people or distant scenery; never infer ground material.
+        # Work only inside the union of the subject and the bounded contact shadow.
+        # A seven-sigma Gaussian tail is below 2.3e-11 (far below 8-bit precision).
+        sx,sy=max(2,tw*.29),max(2,th*.035)
+        l0,t0,r0,b0=left,top,left+tw,bottom
+        if shadow:
+            l0=min(l0,max(0,math.floor(x*w-7*sx)));r0=max(r0,min(w,math.ceil(x*w+7*sx)+1))
+            t0=min(t0,max(0,math.floor(bottom-7*sy)));b0=max(b0,min(h,math.ceil(bottom+7*sy)+1))
+        roi=np.s_[t0:b0,l0:r0];out=frame[roi].astype(np.float32)/255
         support=0.
         if shadow:
-            gy,gx=np.ogrid[:h,:w];dist=((gx-x*w)/max(2,tw*.29))**2+((gy-bottom)/max(2,th*.035))**2
-            ground=np.clip(1-np.abs(d-level)/.09,0,1)*(1-occ)
+            gy,gx=np.ogrid[t0:b0,l0:r0];dist=((gx-x*w)/sx)**2+((gy-bottom)/sy)**2
+            local=d[roi];near=np.clip((local-level-.055)/.065,0,1);near=near*near*(3-2*near)
+            ground=np.clip(1-np.abs(local-level)/.09,0,1)*(1-near)
             falloff=np.exp(-.5*dist).astype(np.float32)
             support=float(np.sum(falloff*ground)/max(1e-6,falloff.sum()))
-            contact=falloff*ground*shadow*opacity
-            out*=1-contact[:,:,None]
-        v=(1-occ[sl])[:,:,None];alpha=layer[:,:,3:4]*v
-        out[sl]=layer[:,:,:3]*v+out[sl]*(1-alpha)
+            out*=1-(falloff*ground*shadow*opacity)[:,:,None]
+        v=(1-occ)[:,:,None];alpha=layer[:,:,3:4]*v
+        local_sl=np.s_[top-t0:bottom-t0,left-l0:left-l0+tw]
+        out[local_sl]=layer[:,:,:3]*v+out[local_sl]*(1-alpha)
+        result=frame.copy();result[roi]=np.rint(np.clip(out,0,1)*255).astype(np.uint8)
         self.gray=gray;self.gain=gain;self.visibility=visible;self.geometry=geometry
-        return np.rint(np.clip(out,0,1)*255).astype(np.uint8),{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support}
+        return result,{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support}

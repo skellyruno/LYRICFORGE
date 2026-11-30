@@ -12,6 +12,7 @@ import numpy as np
 from studio_mv_scene import story_plan, place_layer, title_asset, DepthPlacement, SelectedMatte
 from studio_mv_surreal import radial, selected_subject, warp_environment
 from studio_mv_participant import Participant, motion_at
+from studio_mv_participant_track import tracked_motion
 
 
 def tracked_projection(path,start,n,fps,w,h,cfg,cancel):
@@ -123,7 +124,9 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                             depth=TemporalDepth(depth_model);participant=Participant()
                             if name in sprite_paths and len(sprite_paths[name])!=n:raise ValueError('Sprite count must match participant shot')
                             if cfg['motion'][0][0]!=0 or cfg['motion'][-1][0]!=n-1:raise ValueError('Participant motion must bracket shot')
-                            stats['contact_support']=[]
+                            stats['contact_support']=[];participant_motion=None
+                            if 'track_region' in cfg:
+                                participant_motion,track_stats=tracked_motion(paths[name],start,n,fps,cfg['track_region'],cfg['motion'],cfg['depth_anchor'],cancel=cancel);stats.update(track_stats)
                         if mode=='radial':
                             from studio_performer import Performer,choose
                             if performer is None:performer=performer_factory() if performer_factory else Performer(body=True)
@@ -147,7 +150,8 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                                 if info['cut']:raise ValueError('Depth shot contains a picture cut')
                                 art=cv.imread(str(sprite_paths[name][j]),cv.IMREAD_UNCHANGED) if name in sprite_paths else assets[name]
                                 if art is None:raise ValueError('Unreadable participant sprite')
-                                result,metrics=participant.render(frame,d,art,motion_at(cfg['motion'],j),cfg['depth_anchor'],shadow=cfg.get('shadow',.25),light=cfg.get('light',.6),opacity=cfg.get('opacity',1.),registration=cfg.get('registration'))
+                                pos,anchor=participant_motion[j] if participant_motion is not None else (motion_at(cfg['motion'],j),cfg['depth_anchor'])
+                                result,metrics=participant.render(frame,d,art,pos,anchor,shadow=cfg.get('shadow',.25),light=cfg.get('light',.6),opacity=cfg.get('opacity',1.),registration=cfg.get('registration'))
                                 stats['visibility'].append(metrics['visible']);stats['contact_support'].append(metrics['contact_support'])
                             elif mode=='radial':
                                 row=choose(performer.detect(frame,'pose'),region);alpha=selected_subject(frame,row);alpha,_=matte.update(frame,alpha);region=row['region']
