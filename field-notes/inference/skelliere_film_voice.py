@@ -5,7 +5,9 @@ PHRASES=[[0,6,"Skelliere. One rack. A world of sound."],[6,13,"Build your own si
 def main():
     model,voices,out=map(Path,sys.argv[1:])
     out.mkdir(parents=True,exist_ok=False)
-    phrases=[row[2].replace('Skelliere','Skell ee air') for row in PHRASES]+['One voice. One signal. A wider space.']
+    # Brand pronunciation confirmed by the owner: Skelly-air (Skelly + air).
+    # Keep the written brand intact in captions and use natural words for synthesis.
+    phrases=[row[2].replace('Skelliere','Skelly air') for row in PHRASES]+['One voice. One signal. A wider space.']
     request={'phrases':phrases,'voice':'am_michael','speed':1.04}
     subprocess.run([sys.executable,'studio_kokoro_worker.py',str(model.resolve()),str(voices.resolve()),str(out.resolve())],input=json.dumps(request),text=True,check=True,timeout=600)
     records=[]
@@ -13,7 +15,7 @@ def main():
         p=out/f'neural-{i:04d}.wav'
         with wave.open(str(p)) as w:
             duration=w.getnframes()/w.getframerate()
-        records.append({'file':p.name,'text':PHRASES[i][2] if i<len(PHRASES) else line,'window':PHRASES[i][:2] if i<len(PHRASES) else [0,4],'seconds':duration,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()})
+        records.append({'file':p.name,'text':PHRASES[i][2] if i<len(PHRASES) else line,'spoken_text':line,'window':PHRASES[i][:2] if i<len(PHRASES) else [0,4],'seconds':duration,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()})
     (out/'manifest.json').write_text(json.dumps({'engine':'Kokoro ONNX 1.0','voice':'am_michael','speed':1.04,'phrases':records,'model_sha256':hashlib.sha256(model.read_bytes()).hexdigest(),'voices_sha256':hashlib.sha256(voices.read_bytes()).hexdigest()},indent=2))
     print(json.dumps(records,indent=2),flush=True)
 if __name__=='__main__':main()
