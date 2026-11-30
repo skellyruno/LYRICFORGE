@@ -101,6 +101,7 @@ jobs:
             scene-animation-compact.png
             scene-animation-preview.png
             scene-timeline-layer.png
+            scene-timeline-compact.png
             scene-timeline-proof.mp4
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4

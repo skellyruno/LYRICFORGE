@@ -150,7 +150,12 @@ def test_scene_editor_browser(tmp_path):
             page.locator('#seqPut').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 1')")
             saved=page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()
             assert saved['state']['layers'][0]['length']==7 and saved['state']['layers'][0]['kind']=='visual'
-            page.locator('#seqTracks').screenshot(path='scene-timeline-layer.png')
+            rail=page.locator('#seqTracks')
+            assert 'Scene · ' in rail.inner_text() and saved['state']['layers'][0]['asset'] not in rail.inner_text()
+            rail.screenshot(path='scene-timeline-layer.png')
+            page.set_viewport_size({'width':860,'height':720});assert rail.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            rail.screenshot(path='scene-timeline-compact.png')
+            page.set_viewport_size({'width':1280,'height':900})
             page.locator('#seqUndo').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 2')")
             assert not page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()['state']['layers']
             browser.close()

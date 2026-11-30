@@ -13,3 +13,6 @@ Recovered exact V27 renderer/editor sources from artifact 15398809406; local sou
 
 ## Remaining
 Automatic full-frame localization calibration, independently evaluated difficult character retrieval and fine hair/finger/full-body masks, natural grounded motion, realistic lighting/occlusion, longer native HD tests, true live editable participant effect in timeline, music-aware narrative and typography, native Windows desktop packaging (FFprobe availability) outstanding. Keep directions independent and reference count 8/11 until readiness. No installer or stable release change, no merge.
+
+## Exact V28 CI and UI correction
+All three workflows 46492569261, 46492569204 and 46492569216 passed on 595edbc4cf689bfee3dfd8947f147bc1b95dcaf4. Downloaded UI artifact 15413655232. Actual full-app timeline browser test passed; complete picture-layer proof verified by existing renderer, independent local FFprobe 60/60 640x360 30fps and full FFmpeg decode. Inspected actual timeline screenshot: full internal job ID was unreadable and truncated. Shortened displayed scene label to Scene + six-character ID suffix (stored asset ID untouched), added screenshot and geometry assertion at compact width. Follow-up exact CI and recapture still required. No additional engine or state change.
