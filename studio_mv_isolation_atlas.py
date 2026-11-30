@@ -35,7 +35,11 @@ def export_isolation_atlas(frames,matte,*,memory,object_name,output,edge_radius=
     if type(edge_radius) is not int or not 0<=edge_radius<=5 or type(temporal) is not bool or (temporal and not edge_radius):raise ValueError('Invalid atlas edge radius or temporal mode')
     if not any(n%c==0 and n//c<=12 for c in range(1,13)):raise ValueError('Choose a shot length with a supported rectangular atlas grid')
     masks,rows=isolate_shot(frames,matte,memory=memory,object_name=object_name,require_complete=True,proposals=proposals,cancel=cancel)
-    soft=None;edge_rows=[]
+    return _publish_atlas(frames,masks,rows,output,edge_radius=edge_radius,temporal=temporal,cancel=cancel)
+
+def _publish_atlas(frames,masks,rows,output,*,edge_radius,temporal,cancel,rim_radius=0):
+    n=len(frames);output=Path(output)
+    soft=None;edge_rows=[];rim_rows=[]
     if temporal:
         from studio_mv_temporal_edge import temporal_edges
         soft,edge_rows=temporal_edges(frames,[cv.GaussianBlur(m,(3,3),.65) for m in masks],radius=edge_radius,cancel=cancel)
@@ -47,7 +51,11 @@ def export_isolation_atlas(frames,matte,*,memory,object_name,output,edge_radius=
     for i,(frame,mask) in enumerate(zip(frames,masks)):
         cancel();color=frame;alpha=mask
         if edge_radius:
-            color,alpha,_=refine_edge(frame,soft[i] if soft is not None else cv.GaussianBlur(mask,(3,3),.65),edge_radius)
+            prior=soft[i] if soft is not None else cv.GaussianBlur(mask,(3,3),.65)
+            if rim_radius:
+                from studio_mv_rim_cleanup import prune_background_rim
+                prior,rr=prune_background_rim(frame,prior,radius=rim_radius);rim_rows.append(rr)
+            color,alpha,_=refine_edge(frame,prior,edge_radius)
         # Resample in premultiplied space, then restore straight BGRA for PNG.
         a=alpha[t:b,l:r,None];pm=np.concatenate((color[t:b,l:r].astype(np.float32)/255*a,a),axis=2)
         pm=cv.resize(pm,(tw,th),interpolation=cv.INTER_AREA);a=pm[:,:,3:4]
@@ -59,7 +67,7 @@ def export_isolation_atlas(frames,matte,*,memory,object_name,output,edge_radius=
         if not cv.imwrite(str(p),sheet):raise RuntimeError('Cannot encode isolation atlas')
         _,reg=atlas_frames(p,c,nr,n,cancel=cancel)
         cancel();os.replace(p,output)
-    return {'temporal_edges':bool(temporal),'mean_edge_trust':float(np.mean([r['trusted_fraction'] for r in edge_rows])) if edge_rows else None,'frames':n,'fps':24,'columns':c,'rows':nr,'tile_size':[tw,th],'source_crop':[l,t,r,b],'registration':reg,'min_object_score':min(x['object_score'] for x in rows),'min_mask_agreement':min(x['mask_agreement'] for x in rows[1:]),'min_flow_consistency':min(x['flow_consistency'] for x in rows[1:])}
+    return {**({'rim_cleanup':True,'mean_rim_alpha_removed':float(np.mean([r['removed_fraction'] for r in rim_rows])),'rim_frames_applied':sum(r['applied'] for r in rim_rows)} if rim_radius else {}),'temporal_edges':bool(temporal),'mean_edge_trust':float(np.mean([r['trusted_fraction'] for r in edge_rows])) if edge_rows else None,'frames':n,'fps':24,'columns':c,'rows':nr,'tile_size':[tw,th],'source_crop':[l,t,r,b],'registration':reg,'min_object_score':min(x['object_score'] for x in rows),'min_mask_agreement':min(x['mask_agreement'] for x in rows[1:]),'min_flow_consistency':min(x['flow_consistency'] for x in rows[1:])}
 
 
 def export_localized_atlas(frames,locator,matte,*,memory,object_name,output,edge_radius=3,matte_guided=False,temporal=False,cancel=lambda:None):
@@ -79,4 +87,22 @@ def export_localized_atlas(frames,locator,matte,*,memory,object_name,output,edge
     result['min_localization_score']=min(r['score'] for r in rows)
     from studio_mv_object_locator import iou
     result['min_localization_overlap']=min(iou(a['box'],b['box']) for a,b in zip(rows,rows[1:]))
+    return result
+
+
+def export_dynamic_atlas(frames,locator,matte,*,memory,object_name,output,edge_radius=3,temporal=False,max_gap=3,rim_radius=0,cancel=lambda:None):
+    """Fresh per-frame crops with bounded bracket recovery; fixed output coordinates."""
+    from studio_mv_dynamic_isolation import dynamic_masks
+    n=len(frames);output=Path(output)
+    if not 6<=n<=120 or output.suffix.lower()!='.png' or output.is_symlink() or not output.parent.is_dir():raise ValueError('Invalid isolation atlas output or shot length')
+    if type(edge_radius) is not int or not 0<=edge_radius<=5 or type(temporal) is not bool or (temporal and not edge_radius):raise ValueError('Invalid atlas edge radius or temporal mode')
+    if not any(n%c==0 and n//c<=12 for c in range(1,13)):raise ValueError('Choose a shot length with a supported rectangular atlas grid')
+    if type(rim_radius) is not int or (rim_radius!=0 and (not 4<=rim_radius<=12 or not edge_radius)):raise ValueError('Invalid optional rim cleanup radius')
+    masks,rows=dynamic_masks(frames,locator,matte,memory=memory,object_name=object_name,max_gap=max_gap,cancel=cancel)
+    # Reject an excessive travel envelope instead of shrinking an entire frame into each sprite.
+    h,w=frames[0].shape[:2];boxes=[cv.boundingRect((a>=.5).astype(np.uint8)) for a in masks]
+    x,y=min(b[0] for b in boxes),min(b[1] for b in boxes);X,Y=max(b[0]+b[2] for b in boxes),max(b[1]+b[3] for b in boxes)
+    if (X-x)*(Y-y)>.65*w*h:raise ValueError('Dynamic animation envelope too broad')
+    result=_publish_atlas(frames,masks,rows,output,edge_radius=edge_radius,temporal=temporal,cancel=cancel,rim_radius=rim_radius)
+    result.update(dynamic_crops=True,detected_frames=sum(r['location_method']=='detected' for r in rows),bracketed_frames=sum(r['location_method']=='bracketed' for r in rows),min_bracket_agreement=min((r['bracket_agreement'] for r in rows if 'bracket_agreement' in r),default=None))
     return result

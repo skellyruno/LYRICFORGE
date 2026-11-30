@@ -83,12 +83,18 @@ class PartLocator:
         self.policy={'threshold':(low+high)/2,'positive_floor':low,'negative_ceiling':high}
         return dict(self.policy)
 
-    def query(self,image):
-        if self.policy is None:return None
+    def query_detail(self,image):
+        """Distinguish absent evidence from competing calibrated proposals.
+        Only absent evidence may be considered for bounded bracket recovery.
+        """
+        if self.policy is None:return None,'uncalibrated'
         r=self.candidates(image);passed=[x for x in r if x['score']>=self.policy['threshold']]
-        if not passed:return None
-        if any(iou(passed[0]['box'],x['box'])<.5 for x in passed[1:]):return None
-        return dict(passed[0],object=self.name,threshold=self.policy['threshold'])
+        if not passed:return None,'missing'
+        if any(iou(passed[0]['box'],x['box'])<.5 for x in passed[1:]):return None,'ambiguous'
+        return dict(passed[0],object=self.name,threshold=self.policy['threshold']),'detected'
+
+    def query(self,image):
+        return self.query_detail(image)[0]
 
 
 def locate_shot(frames,locator,*,cancel=lambda:None):
