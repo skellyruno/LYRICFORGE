@@ -5,9 +5,9 @@ PHRASES=[[0,6,"Skelliere. One rack. A world of sound."],[6,13,"Build your own si
 def main():
     model,voices,out=map(Path,sys.argv[1:])
     out.mkdir(parents=True,exist_ok=False)
-    # Brand pronunciation confirmed by the owner: Skelly leer (Skelly + leer).
+    # Brand pronunciation confirmed by the owner: Skelly ear (Skelly + ear, the body part).
     # Keep the written brand intact in captions and use natural words for synthesis.
-    phrases=[row[2].replace('Skelliere','Skelly leer') for row in PHRASES]+['One voice. One signal. A wider space.']
+    phrases=[row[2].replace('Skelliere','Skelly ear') for row in PHRASES]+['One voice. One signal. A wider space.']
     request={'phrases':phrases,'voice':'am_michael','speed':1.04}
     subprocess.run([sys.executable,'studio_kokoro_worker.py',str(model.resolve()),str(voices.resolve()),str(out.resolve())],input=json.dumps(request),text=True,check=True,timeout=600)
     records=[]
