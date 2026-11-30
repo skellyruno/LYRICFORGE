@@ -15,10 +15,12 @@ import time
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from studio_mv_sprite_atlas import atlas_frames
 
 LOCK = threading.RLock()
 KEY = re.compile(r'[a-f0-9]{64}\.png')
-DEFAULT = dict(asset='', start=0., frames=24, x=.4, y=.8, end_x=.45, end_y=.8, height=.35, anchor_x=.25, anchor_y=.75, light=.6, shadow=.25)
+DEFAULT = dict(asset='', start=0., frames=24, x=.4, y=.8, end_x=.45, end_y=.8, height=.35, anchor_x=.25, anchor_y=.75, light=.6, shadow=.25, camera=0, track_x=.1, track_y=.6, track_w=.6, track_h=.35, columns=1, rows=1)
+LEGACY_FIELDS=set(DEFAULT)-{"camera","track_x","track_y","track_w","track_h","columns","rows"}
 
 
 class Edit(BaseModel):
@@ -33,12 +35,13 @@ class Reference(BaseModel):
 
 class Render(BaseModel):
     revision: int = Field(ge=0, strict=True)
-    quality: str = Field(pattern=r'^(preview|720p|1080p)$')
+    quality: str = Field(pattern=r'^(preview|720p|1080p|native)$')
 
 
 def validate(scene, folder, duration):
-    if not isinstance(scene, dict) or set(scene) != set(DEFAULT):
+    if not isinstance(scene, dict) or set(scene) not in (LEGACY_FIELDS,set(DEFAULT)):
         raise ValueError('Invalid scene fields')
+    scene={**DEFAULT,**scene}
     asset = scene['asset']
     if not isinstance(asset, str) or not KEY.fullmatch(asset):
         raise ValueError('Choose a local transparent PNG')
@@ -51,6 +54,15 @@ def validate(scene, folder, duration):
         if type(v) not in (int,float) or not math.isfinite(v) or not lo<=v<=hi or (k=='frames' and type(v) is not int):
             raise ValueError('Invalid '+k)
     if scene['start']+scene['frames']/24>duration+1e-6:raise ValueError('Shot extends beyond original footage')
+    if type(scene['camera']) is not int or scene['camera'] not in (0,1):raise ValueError('Invalid camera option')
+    region=[scene[k] for k in ('track_x','track_y','track_w','track_h')]
+    if any(type(v) not in (float,int) or not math.isfinite(v) for v in region):raise ValueError('Invalid camera region')
+    x,y,w,h=region
+    if min(x,y)<0 or min(w,h)<.1 or x+w>1 or y+h>1:raise ValueError('Invalid camera region')
+    if scene['camera'] and any(not (x<=scene[a]<=x+w and y<=scene[b]<=y+h) for a,b in (('x','y'),('end_x','end_y'),('anchor_x','anchor_y'))):raise ValueError('Start, end and depth anchor must be inside camera region')
+    c,r=scene['columns'],scene['rows']
+    if type(c) is not int or type(r) is not int or not (1<=c<=12 and 1<=r<=12):raise ValueError('Invalid atlas grid')
+    if c*r>1:atlas_frames(p,c,r,scene['frames'])
     return dict(scene)
 
 
@@ -73,7 +85,7 @@ def save_state(folder,state):
 
 
 def public(state,folder,duration):
-    return dict(revision=state['revision'],scene=state['scene'],can_undo=bool(state['undo']),can_redo=bool(state['redo']),assets=sorted(p.name for p in folder.iterdir() if KEY.fullmatch(p.name) and p.is_file() and not p.is_symlink()),duration=duration,defaults=DEFAULT)
+    return dict(revision=state['revision'],scene={**DEFAULT,**state['scene']} if state['scene'] is not None else None,can_undo=bool(state['undo']),can_redo=bool(state['redo']),assets=sorted(p.name for p in folder.iterdir() if KEY.fullmatch(p.name) and p.is_file() and not p.is_symlink()),duration=duration,defaults=DEFAULT)
 
 
 def build_router(*,project_dir,read_project,probe_media,register_job,executor,jobs,job_lock,fail_job,check_cancel,sanitize_settings,render_recipe=None):
@@ -137,7 +149,7 @@ def build_router(*,project_dir,read_project,probe_media,register_job,executor,jo
                 s=snapshot(folder,body.revision)
                 if body.op=='save':
                     new=validate(body.scene,folder,duration)
-                    if new==s['scene']:return public(s,folder,duration)
+                    if s['scene'] is not None and new=={**DEFAULT,**s['scene']}:return public(s,folder,duration)
                     s['undo']=(s['undo']+[s['scene']])[-16:];s['scene']=new;s['redo']=[]
                 else:
                     other='redo' if body.op=='undo' else 'undo'
@@ -162,7 +174,11 @@ def build_router(*,project_dir,read_project,probe_media,register_job,executor,jo
         def work():
             data,source,folder,duration,info=context(pid)
             with LOCK:scene=validate(snapshot(folder,body.revision)['scene'],folder,duration)
-            w,h={'preview':(640,360),'720p':(1280,720),'1080p':(1920,1080)}[body.quality]
+            if body.quality=='native':
+                # Coordinates were selected in a 16:9 reference; preserve that exact canvas.
+                w,h=info.get('width',0),info.get('height',0)
+                if any(type(v) is not int or v%2 or not 32<=v<=1920 for v in (w,h)) or w*9!=h*16:raise ValueError('Native export requires even 16:9 source dimensions up to 1920 pixels')
+            else:w,h={'preview':(640,360),'720p':(1280,720),'1080p':(1920,1080)}[body.quality]
             job=register_job(pid,'scene_shot',sanitize_settings(data.get('settings') or {}))
             if not re.fullmatch(r'[a-f0-9]{32}',job):raise ValueError('Invalid scene job ID')
             dest=folder/(job+'.mp4')
@@ -176,6 +192,9 @@ def build_router(*,project_dir,read_project,probe_media,register_job,executor,jo
                         cmd=['ffmpeg','-v','error','-nostdin','-y','-ss',str(scene['start']),'-i',str(source),'-map','0:v:0','-vf',f'fps=24,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1','-frames:v',str(n),'-an','-c:v','libx264','-threads','2','-pix_fmt','yuv420p',str(normalized)]
                         subprocess.run(cmd,capture_output=True,check=True,timeout=60);check_cancel(job)
                         cfg=dict(mode='participant',asset=str(folder/scene['asset']),motion=[[0,scene['x'],scene['y'],scene['height']],[n-1,scene['end_x'],scene['end_y'],scene['height']]],depth_anchor=[scene['anchor_x'],scene['anchor_y']],light=scene['light'],shadow=scene['shadow'])
+                        if scene['camera']:cfg['track_region']=[scene[k] for k in ('track_x','track_y','track_w','track_h')]
+                        if scene['columns']*scene['rows']>1:
+                            sprites,registration=atlas_frames(cfg.pop('asset'),scene['columns'],scene['rows'],n,folder=tmp,cancel=lambda:check_cancel(job));cfg.update(sprites=sprites,registration=registration)
                         recipe=dict(fps=24,frames=n,size=[w,h],sources={'original':str(normalized)},performance=[0,n,'original',0],layers={'original':cfg})
                         if info.get('has_audio'):
                             audio=Path(tmp)/'audio.m4a';subprocess.run(['ffmpeg','-v','error','-nostdin','-y','-ss',str(scene['start']),'-i',str(source),'-t',str(seconds),'-map','0:a:0','-af','apad','-c:a','aac','-b:a','192k',str(audio)],capture_output=True,check=True,timeout=60);recipe['audio']=str(audio)

@@ -1,0 +1,5 @@
+# Optional fictional object retrieval model
+
+DINOv2 Small (Meta AI / Facebook Research), upstream model https://huggingface.co/facebook/dinov2-small, Apache License 2.0 (see LICENSE). Research source: https://github.com/facebookresearch/dinov2 .
+
+ONNX community quantized conversion (ONNX export and weight quantization, upstream model unchanged in identity): https://huggingface.co/onnx-community/dinov2-small-ONNX/tree/08c606e3123472a388efa59181b677d428f69bbd . Model provenance and file integrity: pinned quantized file `onnx/model_quantized.onnx`, 24,427,763 bytes, SHA-256 `7cfc69bd1874d20b9dbecdab057f21aeac7b90c2f560bd0fb66af86c78024f62`. Source upstream model card declares Apache-2.0. The converted artifact card identifies the upstream model. The model is not bundled into the installer or committed into this repository. Explicit optional install/verification and CI only. Use for user-enrolled fictional characters and props; no person identity or biometric use. No claimed accuracy or commercial clearance for user footage. 

@@ -1,0 +1,42 @@
+name: Optional fictional object memory validation
+on:
+  pull_request:
+    paths:
+      - 'studio_mv_object_memory.py'
+      - 'tools/fetch_object_model.py'
+      - 'field-notes/inference/test_object_memory_v25.py'
+      - 'third_party/object_memory/**'
+      - '.github/workflows/motion-object-memory.yml'
+  workflow_dispatch:
+concurrency:
+  group: motion-object-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy opencv-python-headless pytest onnxruntime==1.23.2
+      - uses: actions/cache@v4
+        with:
+          path: object-models
+          key: object-memory-q8-7cfc69bd1874d20b9
+      - run: python tools/fetch_object_model.py --output object-models
+      - run: python -m pytest -q field-notes/inference/test_object_memory_v25.py
+        env:
+          SKELLYMOTION_OBJECT_MODELS: object-models
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: object-memory-model-pack
+          path: |
+            object-models/dinov2-small-q8.onnx
+            third_party/object_memory/LICENSE
+            third_party/object_memory/MODEL_NOTICE.md
+            studio_mv_object_memory.py
+            tools/fetch_object_model.py
+          if-no-files-found: error

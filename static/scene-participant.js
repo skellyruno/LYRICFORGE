@@ -3,8 +3,8 @@
 'use strict';
 window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatus}) {
     const $ = name => root.querySelector('[data-scene="'+name+'"]');
-    const fields=['start','frames','x','y','end_x','end_y','height','anchor_x','anchor_y','light','shadow'];
-    let state=null, project=null, busy=false, epoch=0, reference=null;
+    const fields=['start','frames','x','y','end_x','end_y','height','anchor_x','anchor_y','light','shadow','camera','track_x','track_y','track_w','track_h','columns','rows'];
+    let state=null, project=null, busy=false, epoch=0, reference=null, regionCorner=null;
     function status(s){$('status').textContent=s;}
     function url(s=''){return '/api/projects/'+encodeURIComponent(project)+'/scene-shot'+s;}
     function current(t,id){return t===epoch&&id===project&&context().id===id;}
@@ -12,18 +12,22 @@ window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatu
         const ready=!!state&&!busy&&!context().busy;
         for(const k of ['upload','reference','save','undo','redo','preview','export',...fields,'asset','file','target','quality'])$(k).disabled=!ready;
         $('refresh').disabled=busy||!context().id||context().busy;
+        const tracked=Number($('camera').value)===1;for(const k of ['track_x','track_y','track_w','track_h'])$(k).disabled=!ready||!tracked;
+        $('camera-values').hidden=!tracked; $('target').querySelector('option[value=region]').disabled=!tracked; if(!tracked&&$('target').value==='region'){$('target').value='first';regionCorner=null;}
         $('save').disabled=!ready||!$('asset').value;
         $('undo').disabled=!ready||!state?.can_undo;$('redo').disabled=!ready||!state?.can_redo;
         $('preview').disabled=$('export').disabled=!ready||!state?.scene||dirty();
     }
-    function draft(){const s={asset:$('asset').value};for(const k of fields)s[k]=$(k).valueAsNumber;return s;}
+    function draft(){const s={asset:$('asset').value};for(const k of fields)s[k]=k==='camera'?Number($(k).value):$(k).valueAsNumber;return s;}
     function dirty(){const s=state?.scene;if(!s)return true;const d=draft();return Object.keys(d).some(k=>d[k]!==s[k]);}
     function markers(){
         for(const [k,x,y] of [['first','x','y'],['last','end_x','end_y'],['depth','anchor_x','anchor_y']]){
             const m=$(k);m.style.left=(100*Number($(x).value))+'%';m.style.top=(100*Number($(y).value))+'%';
         }
+        const box=$('track-box');box.hidden=Number($('camera').value)!==1;
+        for(const [k,v] of [['left','track_x'],['top','track_y'],['width','track_w'],['height','track_h']])box.style[k]=100*Number($(v).value)+'%';
     }
-    function clearReference(){root.classList.remove('scene-has-reference');reference=null;$('picture').hidden=true;$('image').removeAttribute('src');}
+    function clearReference(){root.classList.remove('scene-has-reference');reference=null;regionCorner=null;$('picture').hidden=true;$('image').removeAttribute('src');}
     function clearOutput(){$('output').replaceChildren();}
     function apply(s){
         state=s;const v=s.scene||s.defaults;
@@ -55,9 +59,18 @@ window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatu
     });
     $('picture').onclick=e=>{
         if(busy||reference===null)return;const rect=$('image').getBoundingClientRect();if(!rect.width||!rect.height)return;
-        const clamp=v=>Math.max(.01,Math.min(.99,v)).toFixed(3);const [x,y]=({first:['x','y'],last:['end_x','end_y'],depth:['anchor_x','anchor_y']})[$('target').value];
+        const clamp=v=>Math.max(.01,Math.min(.99,v)).toFixed(3);
+        if($('target').value==='region'){
+            const p=[Number(clamp((e.clientX-rect.left)/rect.width)),Number(clamp((e.clientY-rect.top)/rect.height))];
+            if(!regionCorner){regionCorner=p;status('Choose the opposite corner of the camera region.');return;}
+            const q=regionCorner;regionCorner=null;const x=Math.min(p[0],q[0]),y=Math.min(p[1],q[1]),w=Math.abs(p[0]-q[0]),h=Math.abs(p[1]-q[1]);
+            if(w<.1||h<.1){status('Camera region must be at least 10% wide and tall. Select two corners again.');return;}
+            for(const [k,v] of [['track_x',x],['track_y',y],['track_w',w],['track_h',h]])$(k).value=v.toFixed(3);markers();clearOutput();sync();status('Camera region selected. Save to render.');return;
+        }
+        const [x,y]=({first:['x','y'],last:['end_x','end_y'],depth:['anchor_x','anchor_y']})[$('target').value];
         $(x).value=clamp((e.clientX-rect.left)/rect.width);$(y).value=clamp((e.clientY-rect.top)/rect.height);markers();clearOutput();sync();status('Placement changed. Save to render.');
     };
+    $('target').addEventListener('change',()=>{regionCorner=null;if($('target').value==='region')status('Click two opposite corners of the camera region.');});
     for(const k of ['save','undo','redo'])$(k).onclick=()=>action(async(t,id)=>{
         const body={revision:state.revision,op:k};if(k==='save')body.scene=draft();const s=await post(url('/edit'),body);if(current(t,id))apply(s);
     });

@@ -21,7 +21,7 @@ def setup_app(root, render=None, app=None):
     if app is None:app=FastAPI()
     def probe(p):
         r=json.loads(subprocess.run(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(p)],capture_output=True,check=True,timeout=30).stdout)
-        return {'duration':float(r['format']['duration']),'has_video':any(s['codec_type']=='video' for s in r['streams']),'has_audio':any(s['codec_type']=='audio' for s in r['streams'])}
+        video=next((s for s in r['streams'] if s['codec_type']=='video'),{});return {'width':video.get('width',0),'height':video.get('height',0),'duration':float(r['format']['duration']),'has_video':any(s['codec_type']=='video' for s in r['streams']),'has_audio':any(s['codec_type']=='audio' for s in r['streams'])}
     app.include_router(build_router(project_dir=lambda _:root,read_project=lambda _:{'kind':'clip_source','status':'ready','source_file':'source.mp4'},probe_media=probe,register_job=register,executor=Inline(),jobs=jobs,job_lock=threading.Lock(),fail_job=fail,check_cancel=lambda _:None,sanitize_settings=lambda _: {},render_recipe=render))
     @app.get('/api/jobs/{job}')
     def status(job:str):return jobs[job]
@@ -124,6 +124,21 @@ def test_scene_editor_browser(tmp_path):
             page.set_viewport_size({'width':860,'height':720});panel.screenshot(path='scene-participant-compact.png');assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
             page.set_viewport_size({'width':1280,'height':900});field('preview').click();field('output').locator('video').wait_for(state='visible',timeout=60000)
             assert 'Rendered 6 frames' in field('status').inner_text();panel.screenshot(path='scene-participant-preview.png')
+            from test_scene_animation_v25 import animated_png
+            field('file').set_input_files({'name':'atlas.png','mimeType':'image/png','buffer':animated_png()});field('upload').click()
+            page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('Artwork imported')")
+            field('columns').fill('3');field('rows').fill('2');field('camera').select_option('1')
+            for k,v in [('x','.35'),('y','.70'),('end_x','.40'),('end_y','.70'),('anchor_x','.25'),('anchor_y','.65')]:field(k).fill(v)
+            field('reference').click();field('image').wait_for(state='visible');page.wait_for_function("document.querySelector('[data-scene=image]').naturalWidth>0")
+            field('target').select_option('region');rect=field('image').bounding_box();page.mouse.click(rect['x']+.16*rect['width'],rect['y']+.20*rect['height']);page.mouse.click(rect['x']+.74*rect['width'],rect['y']+.76*rect['height'])
+            assert field('track-box').is_visible() and abs(float(field('track_w').input_value())-.58)<.02
+            field('save').click();page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 4')")
+            field('undo').click();page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 5')");assert field('camera').input_value()=='0'
+            field('redo').click();page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 6')");assert field('camera').input_value()=='1' and field('columns').input_value()=='3'
+            field('reference').click();field('image').wait_for(state='visible');panel.screenshot(path='scene-animation-editor.png')
+            page.set_viewport_size({'width':860,'height':720});panel.screenshot(path='scene-animation-compact.png');assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            page.set_viewport_size({'width':1280,'height':900});field('preview').click();field('output').locator('video').wait_for(state='visible',timeout=60000)
+            assert 'Rendered 6 frames' in field('status').inner_text();panel.screenshot(path='scene-animation-preview.png')
             assert page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()['revision']==0
             browser.close()
     finally:server.should_exit=True;thread.join(timeout=10)
