@@ -7,6 +7,7 @@ from pydantic import BaseModel,Field
 import studio_sequence as seq
 import studio_tracked_graphic as tracked
 import studio_sequence_documentary as documentary
+from studio_mv_sequence_assets import assets as scene_assets
 import studio_sequence_creative as creative
 import studio_sequence_render as renderer
 import studio_timeline as tl
@@ -52,6 +53,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             try:assets[k]=asset(item['path'],keys,any(v.casefold() in ('music','soundtrack','score','instrumental') for v in keys))
             except (ValueError,OSError,RuntimeError):continue
         assets.update({k:v for k,v in documentary.assets(root).items() if k not in assets})
+        assets.update({k:v for k,v in scene_assets(root).items() if k not in assets})
         folder=root/'sequence-music'
         if folder.is_dir() and not folder.is_symlink():
             for track in sorted(folder.iterdir())[:8]:

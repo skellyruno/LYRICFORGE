@@ -1,7 +1,7 @@
 /* Optional independent shot composer. Never edits the saved multitrack sequence. */
 (() => {
 'use strict';
-window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatus}) {
+window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatus, stageShot}) {
     const $ = name => root.querySelector('[data-scene="'+name+'"]');
     const fields=['start','frames','x','y','end_x','end_y','height','anchor_x','anchor_y','light','shadow','camera','track_x','track_y','track_w','track_h','columns','rows'];
     let state=null, project=null, busy=false, epoch=0, reference=null, regionCorner=null;
@@ -81,6 +81,7 @@ window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatu
         if(!current(t,id))return;const o=j.outputs;if(o.revision!==state.revision)return;
         const video=document.createElement('video');video.controls=true;video.preload='metadata';video.src=o.video;video.style.cssText='width:100%;max-height:360px';
         const link=document.createElement('a');link.href=o.video;link.download='SkellyMotion-Scene.mp4';link.textContent='Download '+quality+' shot';$('output').append(video,link);status('Rendered '+o.report.frames+' frames · '+quality+' · original recording unchanged.');
+        if(o.sequence_clip&&stageShot){const use=document.createElement('button');use.type='button';use.className='ghost-btn';use.textContent='Use in timeline';use.onclick=()=>action(async(t,p)=>{await stageShot(o.sequence_clip);if(current(t,p))status('Clip selected in the picture track. Choose its timeline start and click Add layer.');});$('output').append(document.createTextNode(' '),use);}
     });
     for(const k of [...fields,'asset'])$(k).addEventListener('input',()=>{if(k==='start')clearReference();markers();clearOutput();sync();if(state)status('Unsaved placement.');});
     root.addEventListener('toggle',()=>{if(root.open&&context().id!==project)load();});

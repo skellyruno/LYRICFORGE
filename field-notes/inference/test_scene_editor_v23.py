@@ -140,5 +140,18 @@ def test_scene_editor_browser(tmp_path):
             page.set_viewport_size({'width':1280,'height':900});field('preview').click();field('output').locator('video').wait_for(state='visible',timeout=60000)
             assert 'Rendered 6 frames' in field('status').inner_text();panel.screenshot(path='scene-animation-preview.png')
             assert page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()['revision']==0
+            field('quality').select_option('native');field('export').click()
+            use=field('output').get_by_role('button',name='Use in timeline');use.wait_for(state='visible',timeout=60000)
+            use.click();page.wait_for_function("document.querySelector('#seqAsset').value.startsWith('scene-')")
+            assert page.locator('#seqKind').input_value()=='visual'
+            assert abs(float(page.locator('#seqLength').input_value())-7/30)<.001
+            assert page.locator('#seqOffset').input_value()=='0'
+            page.locator('#seqAt').fill('0.5')
+            page.locator('#seqPut').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 1')")
+            saved=page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()
+            assert saved['state']['layers'][0]['length']==7 and saved['state']['layers'][0]['kind']=='visual'
+            page.locator('#seqTracks').screenshot(path='scene-timeline-layer.png')
+            page.locator('#seqUndo').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 2')")
+            assert not page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()['state']['layers']
             browser.close()
     finally:server.should_exit=True;thread.join(timeout=10)

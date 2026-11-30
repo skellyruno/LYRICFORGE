@@ -16,6 +16,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from studio_mv_sprite_atlas import atlas_frames
+from studio_mv_sequence_assets import publish as publish_clip
 
 LOCK = threading.RLock()
 KEY = re.compile(r'[a-f0-9]{64}\.png')
@@ -202,8 +203,13 @@ def build_router(*,project_dir,read_project,probe_media,register_job,executor,jo
                         if run is None:from studio_mv_scene_render import render_recipe as run
                         rendered=Path(tmp)/'rendered.mp4';report=run(recipe,rendered,cancel=lambda:check_cancel(job));check_cancel(job)
                         with LOCK:
-                            snapshot(folder,body.revision);os.replace(rendered,dest)
-                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'video':f'/api/projects/{pid}/scene-shot/output/{job}.mp4','revision':body.revision,'quality':body.quality,'report':report})
+                            snapshot(folder,body.revision)
+                            clip=None
+                            if body.quality=='preview':os.replace(rendered,dest)
+                            else:
+                                if report.get('frames')!=n:raise ValueError('Scene render frame count mismatch')
+                                clip=publish_clip(folder.parent,job,rendered,frames=n,quality=body.quality,revision=body.revision,start=scene['start'],cancel=lambda:check_cancel(job))
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'video':f'/api/projects/{pid}/scene-shot/output/{job}.mp4','revision':body.revision,'quality':body.quality,'report':report,'sequence_clip':clip})
                 except Exception as exc:fail_job(job,exc,started)
             try:executor.submit(worker)
             except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start scene render') from exc
