@@ -11,6 +11,7 @@ import cv2 as cv
 import numpy as np
 from studio_mv_scene import story_plan, place_layer, title_asset, DepthPlacement, SelectedMatte
 from studio_mv_surreal import radial, selected_subject, warp_environment
+from studio_mv_participant import Participant, motion_at
 
 
 def tracked_projection(path,start,n,fps,w,h,cfg,cancel):
@@ -53,14 +54,33 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
     if any(not isinstance(v,dict) for v in layers.values()):raise ValueError('Invalid scene layer configuration')
     asset_paths={k:Path(v['asset']).resolve(strict=True) for k,v in layers.items() if 'asset' in v}
     plate_paths={k:Path(v['plate']).resolve(strict=True) for k,v in layers.items() if 'plate' in v}
-    if output in asset_paths.values() or output in plate_paths.values():raise ValueError('Output would overwrite an asset')
+    sprite_paths={}
+    for name,cfg in layers.items():
+        if cfg.get('mode')!='participant':continue
+        sprites=cfg.get('sprites')
+        if sprites is not None:
+            if 'asset' in cfg or not isinstance(sprites,list) or not 1<=len(sprites)<=120 or not all(isinstance(s,str) for s in sprites):raise ValueError('Invalid participant sprite sequence')
+            sprite_paths[name]=[Path(s).resolve(strict=True) for s in sprites]
+            if any(s.suffix.lower()!='.png' or not s.is_file() or s.stat().st_size>32*1024*1024 for s in sprite_paths[name]):raise ValueError('Invalid participant sprite file')
+        elif 'asset' not in cfg:raise ValueError('Participant needs artwork')
+        elif asset_paths[name].suffix.lower()!='.png' or asset_paths[name].stat().st_size>32*1024*1024:raise ValueError('Invalid participant artwork file')
+    if output in asset_paths.values() or output in plate_paths.values() or any(output in paths for paths in sprite_paths.values()):raise ValueError('Output would overwrite an asset')
     assets={k:cv.imread(str(v),cv.IMREAD_UNCHANGED) for k,v in asset_paths.items()};plates={k:cv.imread(str(v),cv.IMREAD_COLOR) for k,v in plate_paths.items()}
     for name,cfg in layers.items():
-        if not isinstance(cfg,dict) or cfg.get('mode') not in ('projection','radial','warp'):raise ValueError('Unknown scene layer')
+        if not isinstance(cfg,dict) or cfg.get('mode') not in ('projection','radial','warp','participant'):raise ValueError('Unknown scene layer')
         if cfg['mode']=='projection':
             art=assets.get(name)
             if art is None or art.ndim!=3 or art.shape[2]!=4 or art.dtype!=np.uint8 or max(art.shape[:2])>4096 or not np.any(art[:,:,3]):raise ValueError('Projection needs a valid transparent image')
             if cfg.get('title','off') not in ('off','reveal','hide'):raise ValueError('Unknown title animation')
+        if cfg['mode']=='participant':
+            anchor=cfg.get('depth_anchor');motion=cfg.get('motion')
+            if not isinstance(anchor,(list,tuple)) or len(anchor)!=2 or not all(isinstance(v,(int,float)) and math.isfinite(v) and 0<=v<=1 for v in anchor):raise ValueError('Invalid participant depth anchor')
+            if not isinstance(motion,(list,tuple)) or not motion or any(not isinstance(row,(list,tuple)) or len(row)!=4 or not all(isinstance(v,(int,float)) for v in row) for row in motion):raise ValueError('Invalid participant motion')
+            motion_at(motion,0)
+            if name in sprite_paths and cfg.get('registration') is None:raise ValueError('Animated sprites require stable registration')
+            if name not in sprite_paths:
+                art=assets.get(name)
+                if art is None or art.ndim!=3 or art.shape[2]!=4 or art.dtype!=np.uint8 or max(art.shape[:2])>4096 or not np.any(art[:,:,3]):raise ValueError('Participant needs a valid transparent image')
         if cfg['mode']=='radial' and (name not in plates or plates[name] is None or plates[name].shape[:2]!=(h,w)):raise ValueError('Radial plate must match output dimensions')
     audio=recipe.get('audio');audio=Path(audio).resolve(strict=True) if audio else None
     if audio==output:raise ValueError('Output would overwrite audio')
@@ -97,6 +117,13 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                             from studio_scene_depth import RelativeDepth,TemporalDepth
                             if depth_model is None:depth_model=depth_factory() if depth_factory else RelativeDepth()
                             depth=TemporalDepth(depth_model);placement=DepthPlacement()
+                        if mode=='participant':
+                            from studio_scene_depth import RelativeDepth,TemporalDepth
+                            if depth_model is None:depth_model=depth_factory() if depth_factory else RelativeDepth()
+                            depth=TemporalDepth(depth_model);participant=Participant()
+                            if name in sprite_paths and len(sprite_paths[name])!=n:raise ValueError('Sprite count must match participant shot')
+                            if cfg['motion'][0][0]!=0 or cfg['motion'][-1][0]!=n-1:raise ValueError('Participant motion must bracket shot')
+                            stats['contact_support']=[]
                         if mode=='radial':
                             from studio_performer import Performer,choose
                             if performer is None:performer=performer_factory() if performer_factory else Performer(body=True)
@@ -115,6 +142,13 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                                 title=cfg.get('title','off')
                                 if title!='off':art=title_asset(art,t if title=='reveal' else 1-t)
                                 result=place_layer(frame,art,quad,foreground=occ,shadow=cfg.get('shadow',0.),reflection=cfg.get('reflection',0.),light=cfg.get('light',0.),opacity=cfg.get('opacity',1.))
+                            elif mode=='participant':
+                                d,info=depth.update(frame)
+                                if info['cut']:raise ValueError('Depth shot contains a picture cut')
+                                art=cv.imread(str(sprite_paths[name][j]),cv.IMREAD_UNCHANGED) if name in sprite_paths else assets[name]
+                                if art is None:raise ValueError('Unreadable participant sprite')
+                                result,metrics=participant.render(frame,d,art,motion_at(cfg['motion'],j),cfg['depth_anchor'],shadow=cfg.get('shadow',.25),light=cfg.get('light',.6),opacity=cfg.get('opacity',1.),registration=cfg.get('registration'))
+                                stats['visibility'].append(metrics['visible']);stats['contact_support'].append(metrics['contact_support'])
                             elif mode=='radial':
                                 row=choose(performer.detect(frame,'pose'),region);alpha=selected_subject(frame,row);alpha,_=matte.update(frame,alpha);region=row['region']
                                 bg=warp_environment(plates[name],cfg.get('warp',0.),t*2*math.pi)
@@ -124,6 +158,8 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                     finally:cap.release()
                     values=stats.pop('visibility')
                     if values:stats.update(min_visible=min(values),max_visible=max(values))
+                    if 'contact_support' in stats:
+                        contacts=stats.pop('contact_support');stats.update(min_contact_support=min(contacts),max_contact_support=max(contacts))
                     report.append(stats)
                 proc.stdin.close()
                 if proc.wait(timeout=120) or written!=total:raise RuntimeError('Scene encoder did not finish')
