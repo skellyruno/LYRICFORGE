@@ -23,7 +23,7 @@ window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatu
             const m=$(k);m.style.left=(100*Number($(x).value))+'%';m.style.top=(100*Number($(y).value))+'%';
         }
     }
-    function clearReference(){reference=null;$('picture').hidden=true;$('image').removeAttribute('src');}
+    function clearReference(){root.classList.remove('scene-has-reference');reference=null;$('picture').hidden=true;$('image').removeAttribute('src');}
     function clearOutput(){$('output').replaceChildren();}
     function apply(s){
         state=s;const v=s.scene||s.defaults;
@@ -51,7 +51,7 @@ window.SkellySceneEditor = function(root, {context, api, post, runJob, showStatu
     });
     $('reference').onclick=()=>action(async(t,id)=>{
         const start=Number($('start').value),r=await post(url('/reference'),{start});if(!current(t,id)||start!==Number($('start').value))return;
-        reference=start;$('image').src='data:image/jpeg;base64,'+r.image;$('picture').hidden=false;markers();status('Select a marker, then click on the source frame.');
+        reference=start;$('image').src='data:image/jpeg;base64,'+r.image;$('picture').hidden=false;root.classList.add('scene-has-reference');markers();status('Select a marker, then click on the source frame.');
     });
     $('picture').onclick=e=>{
         if(busy||reference===null)return;const rect=$('image').getBoundingClientRect();if(!rect.width||!rect.height)return;

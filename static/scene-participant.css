@@ -10,3 +10,8 @@
 #seqParticipantPanel .scene-values{border-bottom:0;padding-bottom:4px}
 #seqParticipantPanel .scene-help{margin:8px 0 4px}
 #seqParticipantPanel [data-scene=status]{margin-top:8px}
+#seqParticipantPanel .scene-placement{min-width:0}
+#seqParticipantPanel .scene-reference,#seqParticipantPanel .scene-params{min-width:0}
+#seqParticipantPanel.scene-has-reference .scene-placement{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:start;gap:16px}
+#seqParticipantPanel.scene-has-reference .scene-params{padding-top:4px}
+@media(max-width:1000px){#seqParticipantPanel.scene-has-reference .scene-placement{display:block}#seqParticipantPanel [data-scene=picture]{max-width:460px!important}}
