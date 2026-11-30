@@ -197,7 +197,7 @@ def build_router(*,project_dir,read_project,probe_media,register_job,executor,jo
                             sprites,registration=atlas_frames(cfg.pop('asset'),scene['columns'],scene['rows'],n,folder=tmp,cancel=lambda:check_cancel(job));cfg.update(sprites=sprites,registration=registration)
                         recipe=dict(fps=24,frames=n,size=[w,h],sources={'original':str(normalized)},performance=[0,n,'original',0],layers={'original':cfg})
                         if info.get('has_audio'):
-                            audio=Path(tmp)/'audio.m4a';subprocess.run(['ffmpeg','-v','error','-nostdin','-y','-ss',str(scene['start']),'-i',str(source),'-t',str(seconds),'-map','0:a:0','-af','apad','-c:a','aac','-b:a','192k',str(audio)],capture_output=True,check=True,timeout=60);recipe['audio']=str(audio)
+                            audio=Path(tmp)/'audio.m4a';subprocess.run(['ffmpeg','-v','error','-nostdin','-y','-ss',str(scene['start']),'-i',str(source),'-t',str(seconds+.05),'-map','0:a:0','-af',f'atrim=duration={seconds:.9f},apad','-c:a','aac','-b:a','192k',str(audio)],capture_output=True,check=True,timeout=60);recipe['audio']=str(audio)
                         run=render_recipe
                         if run is None:from studio_mv_scene_render import render_recipe as run
                         rendered=Path(tmp)/'rendered.mp4';report=run(recipe,rendered,cancel=lambda:check_cancel(job));check_cancel(job)
