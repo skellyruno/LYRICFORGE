@@ -24,3 +24,9 @@
 
 #seqParticipantPanel [data-scene=start]{width:116px!important}
 #seqParticipantPanel [data-scene=contact]{max-width:100%}
+
+/* Keep the motion, environment and surface rows compact without changing the surrounding UI. */
+#seqParticipantPanel .scene-values input[type=number]{width:64px}
+#seqParticipantPanel .scene-values select{font-size:12px}
+#seqParticipantPanel .scene-values label{font-size:11px}
+#seqParticipantPanel [data-scene=surface-hint]{line-height:1.45}

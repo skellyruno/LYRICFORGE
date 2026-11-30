@@ -188,12 +188,16 @@ def test_scene_editor_browser(tmp_path):
             assert field('camera').input_value()=='1' and field('exposure').input_value()=='0'
             field('redo').click();page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 9')")
             assert field('camera').input_value()=='2' and field('exposure').input_value()=='1'
-            page.set_viewport_size({'width':1280,'height':900})
+            page.set_viewport_size({'width':1280,'height':1600})
             field('reference').click();field('image').wait_for(state='visible')
             page.wait_for_function("document.querySelector('[data-scene=image]').naturalWidth>0")
             panel.screenshot(path='scene-stationary-editor.png')
             page.set_viewport_size({'width':860,'height':720})
             assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            field('export').scroll_into_view_if_needed()
+            assert field('export').is_enabled()
+            assert field('surface-hint').is_visible()
+            page.set_viewport_size({'width':860,'height':1400})
             panel.screenshot(path='scene-stationary-compact.png')
             browser.close()
     finally:server.should_exit=True;thread.join(timeout=10)
