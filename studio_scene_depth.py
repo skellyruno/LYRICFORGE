@@ -30,12 +30,25 @@ class RelativeDepth:
         self._last_tensor=None;self._last_raw=None;self.inference_count=0;self.cache_hits=0
 
     def infer(self,frame):
+        """Full-quality inference for compositing. Preview settings never alter this path."""
+        return self._infer(frame,518)
+
+    def preview_infer(self,frame):
+        """Approximate diagnostic preview; guard very dark images with full inference."""
+        import cv2
+        if frame.ndim!=3 or frame.shape[2]!=3 or frame.dtype!=np.uint8 or min(frame.shape[:2])<14 or max(frame.shape[:2])>4096:raise ValueError('Depth input must be bounded BGR uint8')
+        thumb=cv2.resize(frame,(96,54),interpolation=cv2.INTER_AREA)
+        median=float(np.median(cv2.cvtColor(thumb,cv2.COLOR_BGR2GRAY)))
+        side=518 if median<20 else 392
+        return self._infer(frame,side),dict(preview_only=True,input_long_side=side,median_luma=median)
+
+    def _infer(self,frame,long_side):
         import cv2
         if frame.ndim!=3 or frame.shape[2]!=3 or frame.dtype!=np.uint8:raise ValueError('Depth input must be BGR uint8')
         H,W=frame.shape[:2]
         if min(H,W)<14 or max(H,W)>4096:raise ValueError('Depth image dimensions out of range')
         # Bound work, preserve aspect when dynamic model permits it.
-        scale=518/max(H,W);h=max(28,round(H*scale/14)*14);w=max(28,round(W*scale/14)*14)
+        scale=long_side/max(H,W);h=max(28,round(H*scale/14)*14);w=max(28,round(W*scale/14)*14)
         dims=self.input.shape
         if isinstance(dims[2],int):h=dims[2]
         if isinstance(dims[3],int):w=dims[3]
