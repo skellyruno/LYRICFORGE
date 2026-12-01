@@ -66,7 +66,7 @@ def validate(scene, folder, duration):
     if scene['camera'] and any(not (x<=scene[a]<=x+w and y<=scene[b]<=y+h) for a,b in (('x','y'),('end_x','end_y'),('anchor_x','anchor_y'))):raise ValueError('Start, end and depth anchor must be inside camera region')
     c,r=scene['columns'],scene['rows']
     if type(c) is not int or type(r) is not int or not (1<=c<=12 and 1<=r<=12):raise ValueError('Invalid atlas grid')
-    if type(scene['exposure']) is not int or scene['exposure'] not in (0,1):raise ValueError('Invalid exposure matching option')
+    if type(scene['exposure']) is not int or scene['exposure'] not in (0,1,2):raise ValueError('Invalid exposure matching option')
     if type(scene['contact']) is not int or scene['contact'] not in (0,1):raise ValueError('Invalid contact lock option')
     if c*r>1:atlas_frames(p,c,r,scene['frames'])
     elif scene['contact']:raise ValueError('Contact lock requires an animated atlas')
@@ -198,7 +198,7 @@ def build_router(*,project_dir,read_project,probe_media,register_job,executor,jo
                         normalized=Path(tmp)/'source.mp4';n=scene['frames'];seconds=n/24
                         cmd=['ffmpeg','-v','error','-nostdin','-y','-ss',str(scene['start']),'-i',str(source),'-map','0:v:0','-vf',f'fps=24,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1','-frames:v',str(n),'-an','-c:v','libx264','-threads','2','-pix_fmt','yuv420p',str(normalized)]
                         subprocess.run(cmd,capture_output=True,check=True,timeout=60);check_cancel(job)
-                        cfg=dict(mode='participant',asset=str(folder/scene['asset']),motion=[[0,scene['x'],scene['y'],scene['height']],[n-1,scene['end_x'],scene['end_y'],scene['height']]],depth_anchor=[scene['anchor_x'],scene['anchor_y']],light=scene['light'],shadow=scene['shadow'],contact_lock=bool(scene['contact']),exposure_match=bool(scene['exposure']))
+                        cfg=dict(mode='participant',asset=str(folder/scene['asset']),motion=[[0,scene['x'],scene['y'],scene['height']],[n-1,scene['end_x'],scene['end_y'],scene['height']]],depth_anchor=[scene['anchor_x'],scene['anchor_y']],light=scene['light'],shadow=scene['shadow'],contact_lock=bool(scene['contact']),exposure_match=bool(scene['exposure']),ambient_relight=scene['exposure']==2)
                         if scene['camera']:
                             cfg['static_surface' if scene['camera']==2 else 'track_region']=[scene[k] for k in ('track_x','track_y','track_w','track_h')]
                         if scene['columns']*scene['rows']>1:

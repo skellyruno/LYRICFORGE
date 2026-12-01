@@ -4,6 +4,7 @@ Relative depth and contact shading are approximations, not metric 3D lighting.
 import math
 import cv2 as cv
 import numpy as np
+from studio_mv_ambient import AmbientField, linear_over, linear_shadow
 
 
 def motion_at(keys, frame):
@@ -66,14 +67,15 @@ class Participant:
     Fail closed on cuts, ambiguous planes, clipping or abrupt visibility loss.
     """
     def __init__(self):
-        self.gray=None;self.gain=None;self.visibility=None;self.failed=False;self.geometry=None;self.exposure_mode=None
+        self.gray=None;self.gain=None;self.visibility=None;self.failed=False;self.geometry=None;self.exposure_mode=None;self.ambient=AmbientField();self.ambient_mode=None
 
-    def render(self,frame,depth,asset,placement,anchor,*,shadow=.25,light=.6,opacity=1.,registration=None,contact_lock=False,exposure_match=False):
+    def render(self,frame,depth,asset,placement,anchor,*,shadow=.25,light=.6,opacity=1.,registration=None,contact_lock=False,exposure_match=False,ambient_relight=False):
         if self.failed:raise ValueError('Participant shot already rejected')
-        try:return self._render(frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock,exposure_match)
+        try:return self._render(frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock,exposure_match,ambient_relight)
         except ValueError:self.failed=True;raise
 
-    def _render(self,frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock,exposure_match):
+    def _render(self,frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock,exposure_match,ambient_relight):
+        if type(ambient_relight) is not bool or (ambient_relight and not exposure_match) or (self.ambient_mode is not None and self.ambient_mode!=ambient_relight):raise ValueError('Invalid or changed ambient relighting mode')
         if type(exposure_match) is not bool or (self.exposure_mode is not None and self.exposure_mode!=exposure_match):raise ValueError('Invalid or changed exposure match mode')
         if frame.dtype!=np.uint8 or frame.ndim!=3 or frame.shape[2]!=3 or not 32<=min(frame.shape[:2]) or max(frame.shape[:2])>1920:
             raise ValueError('Invalid participant picture')
@@ -125,6 +127,7 @@ class Participant:
         rr=max(r,round(min(h,w)*.07));s=np.s_[max(0,py-rr):py+rr+1,max(0,px-rr):px+rr+1];valid=np.abs(d[s]-level)<.085
         if valid.sum()<32:raise ValueError('Insufficient participant lighting support')
         color=np.median(frame[s][valid].astype(np.float32)/255,axis=0);lum=float(np.mean(color));chroma=color/max(lum,.06)
+        ambient_metrics=None
         if exposure_match:
             # Scene-referred attenuation heuristic in linear-light RGB, not a
             # recovered illuminant. Use solid source alpha and local depth support.
@@ -140,7 +143,9 @@ class Participant:
             gain=target if self.gain is None else .8*self.gain+.2*target
             if light:
                 straight=np.divide(layer[:,:,:3],layer[:,:,3:4],out=np.zeros_like(layer[:,:,:3]),where=layer[:,:,3:4]>1e-6)
-                rgb=linear(np.clip(straight,0,1))*(1-light+light*gain)
+                spatial=1.
+                if ambient_relight:spatial,ambient_metrics=self.ambient.update(frame,d,float(level),(left,top,left+tw,bottom),color)
+                rgb=linear(np.clip(straight,0,1))*(1-light+light*(np.minimum(gain*spatial,1.) if ambient_relight else gain))
                 srgb=np.where(rgb<=.0031308,12.92*rgb,1.055*np.power(rgb,1/2.4)-.055)
                 layer[:,:,:3]=np.clip(srgb,0,1)*layer[:,:,3:4]
             layer[:,:,:3]*=opacity;layer[:,:,3]*=opacity
@@ -164,10 +169,13 @@ class Participant:
             falloff=np.exp(-.5*dist).astype(np.float32)
             if footprints:falloff=footprint_shadow(gy,gx,falloff,footprints,left,top,th,tw)
             support=float(np.sum(falloff*ground)/max(1e-6,falloff.sum()))
-            out*=1-(falloff*ground*shadow*opacity)[:,:,None]
+            transmission=1-(falloff*ground*shadow*opacity)[:,:,None]
+            if ambient_relight:out=linear_shadow(out,transmission)
+            else:out*=transmission
         v=(1-occ)[:,:,None];alpha=layer[:,:,3:4]*v
         local_sl=np.s_[top-t0:bottom-t0,left-l0:left-l0+tw]
-        out[local_sl]=layer[:,:,:3]*v+out[local_sl]*(1-alpha)
+        if ambient_relight:out[local_sl]=linear_over(out[local_sl],layer[:,:,:3]*v,alpha)
+        else:out[local_sl]=layer[:,:,:3]*v+out[local_sl]*(1-alpha)
         result=frame.copy();result[roi]=np.rint(np.clip(out,0,1)*255).astype(np.uint8)
-        self.gray=gray;self.gain=gain;self.visibility=visible;self.geometry=geometry;self.exposure_mode=exposure_match
-        return result,{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support,'contact_offset_px':offset,'contact_footprints':len(footprints)}
+        self.gray=gray;self.gain=gain;self.visibility=visible;self.geometry=geometry;self.exposure_mode=exposure_match;self.ambient_mode=ambient_relight
+        return result,{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support,'contact_offset_px':offset,'contact_footprints':len(footprints),**({'ambient_field':ambient_metrics or dict(supported_fraction=0.,gain_min=1.,gain_max=1.)} if ambient_relight else {})}

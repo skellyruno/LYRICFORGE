@@ -199,5 +199,12 @@ def test_scene_editor_browser(tmp_path):
             assert field('surface-hint').is_visible()
             page.set_viewport_size({'width':860,'height':1400})
             panel.screenshot(path='scene-stationary-compact.png')
+            field('exposure').select_option('2');field('save').click();page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 10')")
+            assert page.request.get(f'http://127.0.0.1:{port}/api/projects/test/scene-shot').json()['scene']['exposure']==2
+            field('undo').click();page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 11')");assert field('exposure').input_value()=='1'
+            field('redo').click();page.wait_for_function("document.querySelector('[data-scene=status]').textContent.includes('revision 12')");assert field('exposure').input_value()=='2'
+            field('reference').click();field('image').wait_for(state='visible');panel.screenshot(path='scene-ambient-compact.png')
+            assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            page.set_viewport_size({'width':1280,'height':1600});panel.screenshot(path='scene-ambient-editor.png')
             browser.close()
     finally:server.should_exit=True;thread.join(timeout=10)

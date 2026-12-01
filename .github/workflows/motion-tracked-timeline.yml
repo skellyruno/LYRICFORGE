@@ -46,6 +46,9 @@ on:
       - 'field-notes/inference/test_depth_edges_v41.py'
       - 'field-notes/inference/test_projection_ink_v41.py'
       - 'field-notes/inference/test_projection_dispatch_v41.py'
+      - 'studio_mv_ambient.py'
+      - 'field-notes/inference/test_ambient_v42.py'
+      - 'field-notes/inference/test_participant_ambient_v42.py'
       - 'field-notes/inference/test_subject_gate_v39.py'
       - 'field-notes/inference/test_depth_gauge_v39.py'
       - 'field-notes/inference/test_depth_scale_recipe_v39.py'
@@ -93,7 +96,7 @@ jobs:
       - if: always() && !cancelled()
         run: node --check static/autoclip.js && node --check static/scene-participant.js && node --check static/make.js && python -m py_compile studio_mv.py studio_mv_direction.py studio_mv_music.py studio_mv_emblem.py studio_performer.py studio_performer_continuity.py studio_performer_models.py server.py
       - if: always() && !cancelled()
-        run: python -m pytest -q field-notes/inference/test_depth_edges_v41.py field-notes/inference/test_projection_ink_v41.py field-notes/inference/test_projection_dispatch_v41.py field-notes/inference/test_subject_gate_v39.py field-notes/inference/test_depth_gauge_v39.py field-notes/inference/test_depth_scale_recipe_v39.py field-notes/inference/test_editorial_v38.py field-notes/inference/test_editorial_recipe_v38.py field-notes/inference/test_live_editorial_v38.py field-notes/inference/test_scene_v16.py field-notes/inference/test_scene_render_v16.py field-notes/inference/test_scene_tracking_v17.py field-notes/inference/test_scene_subject_v18.py field-notes/inference/test_scene_keymattes_v20.py field-notes/inference/test_scene_avatar_v21.py field-notes/inference/test_scene_participant_v22.py field-notes/inference/test_scene_participant_recipe_v22.py field-notes/inference/test_scene_participant_track_v24.py field-notes/inference/test_scene_editor_v23.py field-notes/inference/test_scene_animation_v25.py field-notes/inference/test_object_matte_v26.py field-notes/inference/test_isolation_atlas_v27.py field-notes/inference/test_scene_sequence_assets_v28.py field-notes/inference/test_live_participant_v29.py field-notes/inference/test_motion_v30.py field-notes/inference/test_contact_footprints_v33.py field-notes/inference/test_anchor_preflight_v34.py field-notes/inference/test_depth_audit_v36.py field-notes/inference/test_static_surface_v37.py field-notes/inference/test_surreal.py field-notes/inference/test_planar_track.py field-notes/inference/test_tracked_graphic.py field-notes/inference/test_tracked_sequence_integration.py field-notes/inference/test_tracked_sequence_ui.py field-notes/inference/test_tracking_discovery.py field-notes/inference/test_scene_composite.py field-notes/inference/test_music_directions.py field-notes/inference/test_performer_models.py tests/test_studio_mv.py tests/test_studio_sequence.py tests/test_sequence_v4_render.py tests/test_make_api.py::test_music_video_custom_emblems_and_aligned_audio_over_http tests/test_make_api.py::test_ab_upload_is_independent_of_music_video_emblems
+        run: python -m pytest -q field-notes/inference/test_ambient_v42.py field-notes/inference/test_participant_ambient_v42.py field-notes/inference/test_depth_edges_v41.py field-notes/inference/test_projection_ink_v41.py field-notes/inference/test_projection_dispatch_v41.py field-notes/inference/test_subject_gate_v39.py field-notes/inference/test_depth_gauge_v39.py field-notes/inference/test_depth_scale_recipe_v39.py field-notes/inference/test_editorial_v38.py field-notes/inference/test_editorial_recipe_v38.py field-notes/inference/test_live_editorial_v38.py field-notes/inference/test_scene_v16.py field-notes/inference/test_scene_render_v16.py field-notes/inference/test_scene_tracking_v17.py field-notes/inference/test_scene_subject_v18.py field-notes/inference/test_scene_keymattes_v20.py field-notes/inference/test_scene_avatar_v21.py field-notes/inference/test_scene_participant_v22.py field-notes/inference/test_scene_participant_recipe_v22.py field-notes/inference/test_scene_participant_track_v24.py field-notes/inference/test_scene_editor_v23.py field-notes/inference/test_scene_animation_v25.py field-notes/inference/test_object_matte_v26.py field-notes/inference/test_isolation_atlas_v27.py field-notes/inference/test_scene_sequence_assets_v28.py field-notes/inference/test_live_participant_v29.py field-notes/inference/test_motion_v30.py field-notes/inference/test_contact_footprints_v33.py field-notes/inference/test_anchor_preflight_v34.py field-notes/inference/test_depth_audit_v36.py field-notes/inference/test_static_surface_v37.py field-notes/inference/test_surreal.py field-notes/inference/test_planar_track.py field-notes/inference/test_tracked_graphic.py field-notes/inference/test_tracked_sequence_integration.py field-notes/inference/test_tracked_sequence_ui.py field-notes/inference/test_tracking_discovery.py field-notes/inference/test_scene_composite.py field-notes/inference/test_music_directions.py field-notes/inference/test_performer_models.py tests/test_studio_mv.py tests/test_studio_sequence.py tests/test_sequence_v4_render.py tests/test_make_api.py::test_music_video_custom_emblems_and_aligned_audio_over_http tests/test_make_api.py::test_ab_upload_is_independent_of_music_video_emblems
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -121,6 +124,8 @@ jobs:
             scene-stress-frame.jpg
             editorial-controls.png
             editorial-timeline.png
+            scene-ambient-editor.png
+            scene-ambient-compact.png
             scene-participant-editor.png
             scene-participant-compact.png
             scene-participant-preview.png
@@ -160,6 +165,7 @@ jobs:
             studio_mv_scene_render.py
             studio_mv_scene_editor.py
             studio_mv_surreal.py
+            studio_mv_ambient.py
             studio_mv_participant.py
             studio_mv_participant_track.py
             studio_mv_sprite_atlas.py

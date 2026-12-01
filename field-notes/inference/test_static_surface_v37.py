@@ -79,7 +79,8 @@ def test_static_surface_recipe_and_legacy_state(tmp_path):
     subprocess.run(['ffmpeg','-v','error','-xerror','-i',str(out),'-f','null','-'],check=True,timeout=30)
 
 
-def test_static_surface_api_live_roundtrip(tmp_path):
+@pytest.mark.parametrize('exposure',[1,2])
+def test_static_surface_api_live_roundtrip(tmp_path,exposure):
     import threading
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -97,7 +98,7 @@ def test_static_surface_api_live_roundtrip(tmp_path):
     app=FastAPI();app.include_router(build_router(project_dir=lambda _:tmp_path,read_project=lambda _:{'kind':'clip_source','status':'ready','source_file':'source.mp4'},probe_media=lambda _:{'width':320,'height':180,'duration':2.,'has_video':True,'has_audio':False},register_job=register,executor=Inline(),jobs=jobs,job_lock=threading.Lock(),fail_job=fail,check_cancel=lambda _:None,sanitize_settings=lambda _: {},render_recipe=real))
     c=TestClient(app);u='/api/projects/test/scene-shot';art=np.zeros((80,60,4),np.uint8);art[4:76,8:52]=[120,160,180,255];raw=cv.imencode('.png',art)[1].tobytes()
     a=c.post(u+'/asset',files={'file':('art.png',raw,'image/png')});assert a.status_code==200,a.text
-    scene={**DEFAULT,'asset':a.json()['asset'],'camera':2,'exposure':1,'frames':8,'x':.45,'end_x':.45,'y':.7,'end_y':.7,'height':.2,'anchor_x':.45,'anchor_y':.7,'track_x':.1,'track_y':.2,'track_w':.7,'track_h':.7}
+    scene={**DEFAULT,'asset':a.json()['asset'],'camera':2,'exposure':exposure,'frames':8,'x':.45,'end_x':.45,'y':.7,'end_y':.7,'height':.2,'anchor_x':.45,'anchor_y':.7,'track_x':.1,'track_y':.2,'track_w':.7,'track_h':.7}
     s=c.post(u+'/edit',json={'revision':0,'op':'save','scene':scene});assert s.status_code==200,s.text
     assert c.post(u+'/edit',json={'revision':1,'op':'undo'}).json()['scene'] is None
     assert c.post(u+'/edit',json={'revision':2,'op':'redo'}).json()['scene']==scene
@@ -108,4 +109,6 @@ def test_static_surface_api_live_roundtrip(tmp_path):
     key='participant-'+scene['asset'][:-4];layer={'id':'live-test','kind':'participant','at':0,'length':10,'scene':scene,'asset':key}
     out=tmp_path/'live.mp4';before=source.read_bytes();rr=live_render(source,layer,{key:{'path':tmp_path/'participant-shots'/scene['asset']}},out,320,180,depth_factory=Depth)
     assert rr['frames']==10 and rr['shots'][0]['stationary_surface']['frames']==10 and source.read_bytes()==before
+    assert ('ambient_relight' in j['outputs']['report']['shots'][0])==(exposure==2)
+    assert ('ambient_relight' in rr['shots'][0])==(exposure==2)
     assert c.get(u).json()['scene']==scene
