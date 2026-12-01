@@ -5,6 +5,7 @@ import math
 import cv2 as cv
 import numpy as np
 from studio_mv_surreal import _image, _matte, ShotGate
+from studio_mv_projection_ink import projected_ink
 
 
 class SelectedMatte:
@@ -150,20 +151,20 @@ class DepthPlacement:
         if not 0<min_visible<1 or not 0<max_jump<1:raise ValueError('Invalid visibility policy')
         self.minimum=min_visible;self.jump=max_jump;self.previous=None;self.failed=False
 
-    def update(self,frame,depth,anchor,asset,quad):
+    def update(self,frame,depth,anchor,asset,quad,*,render=True):
         if self.failed:raise ValueError('Placement already rejected')
         try:
             _image(frame)
             if np.shape(depth)!=frame.shape[:2]:raise ValueError('Depth must match the picture')
             occ,level=relative_occlusion(depth,anchor)
-            # Use exact warped ink coverage, not the size of the whole depth mask.
-            support=np.zeros_like(frame);white=np.zeros_like(asset);white[:,:,:3]=255;white[:,:,3]=asset[:,:,3]
-            ink=place_layer(support,white,quad)[:,:,0].astype(np.float32)/255
+            # Single-channel alpha warp retains the legacy 8-bit coverage quantization.
+            if type(render) is not bool:raise ValueError('Invalid projection render setting')
+            ink=projected_ink(asset,quad,(frame.shape[1],frame.shape[0]))
             if ink.sum()<16:raise ValueError('Insufficient on-screen ink')
             visible=float(np.sum(ink*(1-occ))/ink.sum())
             if visible<self.minimum or self.previous is not None and abs(visible-self.previous)>self.jump:raise ValueError('Unstable depth visibility')
             self.previous=visible
-            return place_layer(frame,asset,quad,foreground=occ),{'visible_ink':visible,'anchor_depth':level},occ
+            return (place_layer(frame,asset,quad,foreground=occ) if render else None),{'visible_ink':visible,'anchor_depth':level},occ
         except ValueError:
             self.failed=True;raise
 

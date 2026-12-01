@@ -73,6 +73,8 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
     assets={k:cv.imread(str(v),cv.IMREAD_UNCHANGED) for k,v in asset_paths.items()};plates={k:cv.imread(str(v),cv.IMREAD_COLOR) for k,v in plate_paths.items()}
     for name,cfg in layers.items():
         if not isinstance(cfg,dict) or cfg.get('mode') not in ('projection','radial','warp','participant','ghost','collage'):raise ValueError('Unknown scene layer')
+        if 'depth_edge_refine' in cfg:
+            if type(cfg['depth_edge_refine']) is not bool or cfg['mode'] not in ('projection','participant') or 'depth_anchor' not in cfg or 'static_surface' in cfg:raise ValueError('Edge refinement requires a moving relative-depth scene')
         if 'depth_scale_lock' in cfg:
             if type(cfg['depth_scale_lock']) is not bool or cfg['mode'] not in ('projection','participant') or 'depth_anchor' not in cfg or 'static_surface' in cfg:raise ValueError('Scale lock requires a moving relative-depth scene')
         if cfg['mode']=='projection':
@@ -135,11 +137,11 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                         if mode=='projection' and 'depth_anchor' in cfg:
                             from studio_scene_depth import RelativeDepth,TemporalDepth
                             if depth_model is None:depth_model=depth_factory() if depth_factory else RelativeDepth()
-                            depth=TemporalDepth(depth_model,lock_scale=cfg.get('depth_scale_lock',False));placement=DepthPlacement()
+                            depth=TemporalDepth(depth_model,lock_scale=cfg.get('depth_scale_lock',False),refine_edges=cfg.get('depth_edge_refine',False));placement=DepthPlacement()
                         if mode=='participant':
                             from studio_scene_depth import RelativeDepth,TemporalDepth
                             if depth_model is None:depth_model=depth_factory() if depth_factory else RelativeDepth()
-                            depth=TemporalDepth(depth_model,lock_scale=cfg.get('depth_scale_lock',False));participant=Participant();static=None
+                            depth=TemporalDepth(depth_model,lock_scale=cfg.get('depth_scale_lock',False),refine_edges=cfg.get('depth_edge_refine',False));participant=Participant();static=None
                             if 'static_surface' in cfg:
                                 if 'track_region' in cfg:raise ValueError('Stationary surface cannot use camera tracking')
                                 from studio_mv_static_surface import StaticSurfaceDepth
@@ -175,7 +177,7 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                                 if depth is not None:
                                     d,info=depth.update(frame)
                                     if info['cut']:raise ValueError('Depth shot contains a picture cut')
-                                    _,visible,occ=placement.update(frame,d,anchor,art,quad);stats['visibility'].append(visible['visible_ink'])
+                                    _,visible,occ=placement.update(frame,d,anchor,art,quad,render=False);stats['visibility'].append(visible['visible_ink'])
                                 title=cfg.get('title','off')
                                 if title!='off':art=title_asset(art,t if title=='reveal' else 1-t)
                                 result=place_layer(frame,art,quad,foreground=occ,shadow=cfg.get('shadow',0.),reflection=cfg.get('reflection',0.),light=cfg.get('light',0.),opacity=cfg.get('opacity',1.))

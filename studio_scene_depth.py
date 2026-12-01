@@ -107,9 +107,9 @@ class TemporalDepth:
     Relative inverse depth only. No propagation across cuts, no metric scale,
     no assumption that a person mask is a depth map.
     """
-    def __init__(self,model,max_side=320,*,lock_scale=False):
-        if type(lock_scale) is not bool:raise ValueError('Invalid depth scale lock')
-        self.model=model;self.max_side=max(64,min(518,int(max_side)));self.lock_scale=lock_scale
+    def __init__(self,model,max_side=320,*,lock_scale=False,refine_edges=False):
+        if type(lock_scale) is not bool or type(refine_edges) is not bool:raise ValueError('Invalid depth refinement setting')
+        self.model=model;self.max_side=max(64,min(518,int(max_side)));self.lock_scale=lock_scale;self.refine_edges=refine_edges
         self.gray=None;self.previous=None
 
     def reset(self):
@@ -168,4 +168,8 @@ class TemporalDepth:
                                 depth=(depth*(1-weight)+aligned*weight).astype(np.float32)
                                 info['prior_used']=bool(np.any(weight>0))
         self.gray=gray.copy();self.previous=depth.copy()
+        if self.refine_edges:
+            from studio_mv_depth_edges import upsample_depth
+            result,metrics=upsample_depth(depth,frame,return_report=True);info['edge_refinement']=metrics
+            return result,info
         return cv.resize(depth,(w,h),interpolation=cv.INTER_LINEAR),info
