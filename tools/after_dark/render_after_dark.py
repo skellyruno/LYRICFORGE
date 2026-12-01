@@ -1,4 +1,4 @@
-"""Opt-in After Dark R03 refinement; preserves source clock and R02 outside revised windows."""
+"""Opt-in After Dark R04 refinement; preserves source clock and R02 outside revised windows."""
 import argparse, collections, json, math, subprocess as sp
 from pathlib import Path
 import cv2
@@ -39,26 +39,49 @@ def emblem(f,alpha,center,size,ink,opacity=1.,mask=None):
  r=f[y0:y1,x0:x1];r[:]=np.clip(r*(1-a[:,:,None])+np.array(ink,dtype=np.float32)*a[:,:,None],0,255).astype(np.uint8);return f
 def blend(a,b,v):return cv2.addWeighted(a,1-v,b,v,0)
 def caption_asset():
- im=Image.new('RGBA',(440,75));d=ImageDraw.Draw(im);font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',31);small=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',10);d.text((0,0),'S K E L L Y',font=small,fill=(231,233,224,255));d.text((0,15),'After Dark',font=font,fill=(231,233,224,255));d.line((0,60,154,60),fill=(160,185,160,210),width=1);return cv2.cvtColor(np.array(im),cv2.COLOR_RGBA2BGRA)
+ im=Image.new('RGBA',(440,86));d=ImageDraw.Draw(im)
+ def font(name,n):
+  try:return ImageFont.truetype(name,n)
+  except OSError:return ImageFont.load_default(size=n)
+ small=font('DejaVuSansMono.ttf',12);large=font('DejaVuSans.ttf',35)
+ d.text((2,0),'S K E L L Y  /  M O T I O N',font=small,fill=(215,224,215,255));d.text((0,19),'AFTER DARK',font=large,fill=(235,238,232,255));d.line((1,70,234,70),fill=(135,190,143,230),width=1)
+ return cv2.cvtColor(np.array(im),cv2.COLOR_RGBA2BGRA)
 def paste(f,a,x,y,op):
  h,w=a.shape[:2];r=f[y:y+h,x:x+w];m=a[:,:,3:4].astype(np.float32)*(op/255);r[:]=np.uint8(r*(1-m)+a[:,:,:3]*m)
+def cover(image,w,h):
+ ih,iw=image.shape[:2];scale=max(w/iw,h/ih);nw,nh=max(w,round(iw*scale)),max(h,round(ih*scale));z=cv2.resize(image,(nw,nh),interpolation=cv2.INTER_LINEAR);x,y=(nw-w)//2,(nh-h)//2;return z[y:y+h,x:x+w]
+def panel(c,img,rect,mono=False):
+ x,y,w,h=rect;z=cover(img,w,h)
+ if mono:z=cv2.cvtColor(cv2.cvtColor(z,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
+ # Narrow warm-white photographic border, subtle shadow; aspect-ratio preserving.
+ cv2.rectangle(c,(x-5,y-5),(x+w+8,y+h+8),(9,13,11),-1);cv2.rectangle(c,(x-2,y-2),(x+w+1,y+h+1),(160,166,152),-1);c[y:y+h,x:x+w]=z
+
 def collage(frame,old,style,t,alpha,ink):
- # Editorial photographic panels, asymmetric negative space, consistent narrow rules.
- c=cv2.convertScaleAbs(frame,alpha=.62);s=math.sin(t*1.7)
+ # Distinct full-bleed editorial compositions with one clear primary image.
+ c=cv2.convertScaleAbs(frame,alpha=.42);s=math.sin(t*1.7)
  if style=='portrait':
-  panel=old[:,295:665];panel=cv2.resize(panel,(288,420));panel=cv2.cvtColor(cv2.cvtColor(panel,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR);x,y=60+round(9*s),60
-  c[y:y+420,x:x+288]=panel;cv2.rectangle(c,(x-1,y-1),(x+288,y+420),(143,151,142),1)
-  crop=cv2.resize(frame,(504,284));x2,y2=390,125;c[y2:y2+284,x2:x2+504]=crop;cv2.rectangle(c,(x2-1,y2-1),(x2+504,y2+284),(143,151,142),1)
+  panel(c,frame,(52,62,640,360));panel(c,old[:,280:670],(674+round(4*s),112,226,322),True)
+  cv2.line(c,(52,447),(630,447),(114,128,115),1)
  elif style=='triptych':
-  # Three unequal, moving photographic details; no duplicated full-scene stamp.
-  x,y=56,75;detail=cv2.resize(old[30:500,235:705],(365,365));c[y:y+365,x:x+365]=cv2.cvtColor(cv2.cvtColor(detail,cv2.COLOR_BGR2GRAY),cv2.COLOR_GRAY2BGR)
-  wide=cv2.resize(frame,(432,243));c[60:303,462:894]=wide
-  hand=cv2.resize(frame[25:285,200:760],(432,145));c[328:473,462:894]=hand
-  for a,b,d,e in [(56,75,421,440),(462,60,894,303),(462,328,894,473)]:cv2.rectangle(c,(a-1,b-1),(d,e),(145,155,146),1)
+  panel(c,frame,(82,58,704,396));panel(c,old[25:440,245:695],(660,265,240,210),True)
+  cv2.line(c,(82,477),(603,477),(114,128,115),1)
  else:
-  x,y=90,116;wide=cv2.resize(frame,(600,338));c[y:y+338,x:x+600]=wide
-  detail=cv2.resize(old[55:485,280:700],(174,178));c[62:240,710:884]=detail;cv2.rectangle(c,(709,61),(884,240),(160,170,155),1);emblem(c,alpha,(795,360),86,ink,.92)
+  panel(c,frame,(90,92,704,396));panel(c,old[35:460,255:715],(688,40,192,200),True)
+  emblem(c,alpha,(838,356),86,ink,.92)
  return c
+
+def background_placement(alpha,center=(225,235),size=430):
+ # Fixed composition across the event, chosen from a small safe offset grid.
+ # The score uses authored foreground masks, not ground-truth segmentation.
+ masks=[foreground(t).astype(np.float32)/255 for t in np.linspace(21.9,23.1,30)]
+ candidates=[]
+ for x in (175,190,205,225):
+  for edge in (390,410,430):
+   f=np.zeros((H,W,3),np.uint8);emblem(f,alpha,(x,center[1]),edge,(255,255,255));a=f[:,:,0].astype(np.float32)/255;total=a.sum()
+   if total<=0:continue
+   scores=[float((a*(1-m)).sum()/total) for m in masks];candidates.append((min(scores),float(np.mean(scores)),x,edge))
+ # Prefer near-original size if visibility remains within two percentage points of best.
+ best=max(v[0] for v in candidates);v=max((v for v in candidates if v[0]>=best-.02),key=lambda v:(v[3],v[1]));return (v[2],center[1]),v[3],v[0],v[1]
 def read(stream,n):
  b=bytearray(n);v=memoryview(b);i=0
  while i<n:
@@ -68,7 +91,7 @@ def read(stream,n):
  return np.frombuffer(b,np.uint8).reshape(H,W,3)
 def decoder(path):return sp.Popen(['ffmpeg','-nostdin','-v','error','-threads','3','-i',str(path),'-an','-vf',f'fps={FPS},scale={W}:{H}:flags=lanczos,format=bgr24','-filter_threads','1','-frames:v','1428','-f','rawvideo','pipe:1'],stdout=sp.PIPE,bufsize=0)
 def render(source,baseline,logo,out,color='white'):
- cv2.setNumThreads(1);alpha=asset_alpha(logo);ink=(112,191,110);intro=(235,238,232) if color=='white' else ink;title=caption_asset();d=decoder(source);p=decoder(baseline);tmp=out.with_suffix('.silent.mp4');enc=sp.Popen(['ffmpeg','-nostdin','-v','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{W}x{H}','-r',str(FPS),'-i','pipe:0','-an','-c:v','libx264','-threads','4','-preset','veryfast','-crf','19','-pix_fmt','yuv420p',str(tmp)],stdin=sp.PIPE,bufsize=0);trail=collections.deque(maxlen=17);stats={'frames':0,'ghost_active_frames':0,'background_frames':0,'collage_frames':0}
+ cv2.setNumThreads(1);alpha=asset_alpha(logo);placement,edge,minimum,mean=background_placement(alpha);ink=(112,191,110);intro=(235,238,232) if color=='white' else ink;title=caption_asset();d=decoder(source);p=decoder(baseline);tmp=out.with_suffix('.silent.mp4');enc=sp.Popen(['ffmpeg','-nostdin','-v','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{W}x{H}','-r',str(FPS),'-i','pipe:0','-an','-c:v','libx264','-threads','4','-preset','veryfast','-crf','19','-pix_fmt','yuv420p',str(tmp)],stdin=sp.PIPE,bufsize=0);trail=collections.deque(maxlen=17);stats={'frames':0,'ghost_active_frames':0,'background_frames':0,'collage_frames':0,'matte_visibility_min':minimum,'matte_visibility_mean':mean,'emblem_center':placement,'emblem_size':edge}
  try:
   for i in range(1428):
    raw=read(d.stdout,W*H*3);base=read(p.stdout,W*H*3);t=i/FPS;g=grade(raw);trail.append(g);old=trail[0];f=base.copy()
@@ -82,19 +105,19 @@ def render(source,baseline,logo,out,color='white'):
      # Intermittent apparition, never a full-frame high-contrast flash.
      local=t-a;blink=1. if (local<.18 or .30<local<.47 or local>.59) else .08
      # Retain the approved R02 doubles at reduced opacity in the five selected intervals.
-     f=blend(f,base,.68*q*blink)
-     ghost=cv2.warpAffine(old,np.float32([[1,0,dx],[0,1,-8]]),(W,H),borderMode=cv2.BORDER_REFLECT_101);delta=cv2.absdiff(g,ghost);m=cv2.GaussianBlur(cv2.cvtColor(delta,cv2.COLOR_BGR2GRAY),(13,13),0);m=np.clip((m.astype(np.float32)-12)/45,0,1)*op*.65*q*blink;f=np.uint8(f*(1-m[:,:,None])+ghost*m[:,:,None]);stats['ghost_active_frames']+=int(blink>.5)
+     f=blend(f,base,.56*q*blink)
+     ghost=cv2.warpAffine(old,np.float32([[1,0,dx],[0,1,-8]]),(W,H),borderMode=cv2.BORDER_REFLECT_101);delta=cv2.absdiff(g,ghost);m=cv2.GaussianBlur(cv2.cvtColor(delta,cv2.COLOR_BGR2GRAY),(13,13),0);m=np.clip((m.astype(np.float32)-18)/48,0,1)*op*.60*q*blink;f=np.uint8(f*(1-m[:,:,None])+ghost*m[:,:,None]);stats['ghost_active_frames']+=int(blink>.5)
    for a,b,style in COLLAGES:
     q=fade(t,a,b,.17)
     if q:f=blend(f,collage(g,old,style,t,alpha,ink),q);stats['collage_frames']+=1
    if t<3.1:
-    q=fade(t,-.2,3.1,.4);f=blend(base,g,q);f=cv2.convertScaleAbs(f,alpha=1-.09*q);emblem(f,alpha,(480,200),170,intro,.94*q);paste(f,title,42,432,q)
+    q=fade(t,-.2,3.1,.4);f=blend(base,g,q);f=cv2.convertScaleAbs(f,alpha=1-.09*q);emblem(f,alpha,(480,200),170,intro,.94*q);paste(f,title,42,420,q)
    # Rebuild the original oversized background reveal with a shot-specific, non-convex matte.
    clear=fade(t,21.5,23.55,.2)
    if clear:f=blend(base,g,clear)
    q=fade(t,21.75,23.25,.20)
    if q:
-    emblem(f,alpha,(225,235),430,ink,.94*q,foreground(t));stats['background_frames']+=1
+    emblem(f,alpha,placement,edge,ink,.94*q,foreground(t));stats['background_frames']+=1
    enc.stdin.write(f.tobytes());stats['frames']+=1
    if i%240==0:print(i,flush=True)
  finally:

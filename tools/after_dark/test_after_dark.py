@@ -40,6 +40,13 @@ class AfterDarkTests(unittest.TestCase):
         self.assertEqual(len(r.GHOSTS),5);self.assertEqual(len(r.COLLAGES),3)
         self.assertEqual(r.fade(10,10,11),0);self.assertEqual(r.fade(10.5,10,11),1);self.assertEqual(r.fade(11,10,11),0)
         self.assertTrue(all(0<=a<b<59.5 for a,b,*_ in r.GHOSTS+r.COLLAGES))
+    def test_aspect_preserving_crop(self):
+        img=np.zeros((100,200,3),np.uint8);cv2.circle(img,(100,50),20,(255,255,255),-1)
+        crop=r.cover(img,100,100);x,y,w,h=cv2.boundingRect(crop[:,:,0]);self.assertLessEqual(abs(w-h),1)
+    def test_background_visibility_optimization(self):
+        a=np.zeros((220,220),np.uint8);cv2.circle(a,(110,110),90,255,-1)
+        center,size,minimum,mean=r.background_placement(a)
+        self.assertGreaterEqual(minimum,.65);self.assertGreaterEqual(mean,minimum);self.assertLessEqual(center[0],225);self.assertGreaterEqual(size,390)
     def test_truncated_decoder_fails(self):
         with self.assertRaises(EOFError):r.read(io.BytesIO(b'abc'),r.W*r.H*3)
 if __name__=='__main__':unittest.main()
