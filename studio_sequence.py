@@ -7,6 +7,7 @@ from pathlib import Path
 import studio_timeline as tl
 import studio_tracked_graphic as tracked
 import studio_mv_live_participant as live
+import studio_mv_live_editorial as editorial
 
 SCHEMA=1
 HISTORY=24
@@ -32,7 +33,7 @@ def initial(assets):
     return {'base':base,'layers':[],'transitions':[],'media':{'source':version(assets['source'])}}
 
 def used(state):
-    return {x for p in state['base']['pieces'] for x in (p['asset'],p['audio']) if x} | {x['asset'] for x in state['layers'] if x['kind'] not in ('sfx','tracked')}
+    return {x for p in state['base']['pieces'] for x in (p['asset'],p['audio']) if x} | {x['asset'] for x in state['layers'] if x['kind'] not in ('sfx','tracked','editorial')}
 
 def validate(state,assets,*,check_versions=True):
     base=state['base']; total=integer(base['frames'],1,tl.MAX_FRAMES)
@@ -59,6 +60,8 @@ def validate(state,assets,*,check_versions=True):
             tracked.validate(state,x)
         elif x['kind']=='participant':
             live.validate(state,x,assets)
+        elif x['kind']=='editorial':
+            editorial.validate(state,x)
         elif x['kind']=='music':
             bounds(x['asset'],x['offset'],n,'has_audio');gain(x['gain']);integer(x['fade_in'],0,n);integer(x['fade_out'],0,n-x['fade_in'])
             if type(x['duck']) is not bool:raise ValueError('Duck must be boolean')
@@ -68,6 +71,8 @@ def validate(state,assets,*,check_versions=True):
         else:raise ValueError('Unknown track kind')
     participants=[x for x in state['layers'] if x['kind']=='participant']
     if len(participants)>4 or sum(x['length'] for x in participants)>720:raise ValueError('Live participant budget: four layers and 24 combined seconds')
+    editorial_layers=[x for x in state['layers'] if x['kind']=='editorial']
+    if len(editorial_layers)>4 or sum(x['length'] for x in editorial_layers)>720:raise ValueError('Editorial budget: four layers and 24 combined seconds')
     tracks=[x for x in state['layers'] if x['kind']=='tracked']
     if len(tracks)>8 or sum(x['length'] for x in tracks)>1800:raise ValueError('Tracking budget: eight graphics and 60 combined seconds per sequence')
     # One music bed at any instant; multiple independently editable clips allowed.
@@ -114,6 +119,7 @@ def apply(state,action,assets):
         if typ=='visual': row={**common,'asset':x['asset'],'offset':x.get('offset',0),'fade':x.get('fade',0),**{k:x[k] for k in ('fade_in','fade_out') if k in x}}
         elif typ=='tracked': row={**common,**tracked.config(x)}
         elif typ=='participant': row={**common,**live.config(x)}
+        elif typ=='editorial': row={**common,**editorial.config(x)}
         elif typ=='music': row={**common,'asset':x['asset'],'offset':x.get('offset',0),'gain':x.get('gain',.15),'fade_in':x.get('fade_in',0),'fade_out':x.get('fade_out',0),'duck':x.get('duck',True)}
         elif typ=='sfx': row={**common,'effect':x['effect'],'gain':x.get('gain',.12),'offset':x.get('offset',0)}
         else:raise ValueError('Unknown track kind')

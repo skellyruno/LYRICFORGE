@@ -115,3 +115,21 @@ def test_real_render_and_metrics(tmp_path):
         values.append((np.sqrt((spectrum[(freq>=100)&(freq<=140)]**2).sum()),spectrum[np.argmin(abs(freq-440))]))
     assert values[0][0]<.6*values[1][0]
     assert abs(values[0][1]/values[1][1]-1)<.02
+
+
+def test_editorial_saved_render(tmp_path):
+    src=tmp_path/'source.mp4';out=tmp_path/'editorial.mp4'
+    subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=s=160x90:r=30:d=2','-f','lavfi','-i','sine=f=440:r=48000:d=2','-c:v','libx264','-pix_fmt','yuv420p','-threads','1','-c:a','aac',str(src)],check=True,timeout=30)
+    a={'source':{'path':src,'duration':2.,'has_video':True,'has_audio':True}}
+    store=seq.Store(tmp_path,a)
+    x={'id':'collage','kind':'editorial','at':6,'length':36,'mode':'collage','delay_frames':4}
+    state=store.mutate(0,{'op':'put','layer':x});assert state['state']['layers']==[x]
+    with pytest.raises(ValueError):store.mutate(1,{'op':'ripple','instruction':'cut 0 to 1'})
+    s=store.snapshot(1)
+    report=renderer.render(s,a,out,width=160,height=90)
+    assert report['editorial'][0]['effect_frames']>0
+    assert report['editorial'][0]['frames']==36
+    probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,duration,nb_frames','-of','json',str(out)]))
+    assert all(abs(float(v['duration'])-2)<.04 for v in probe['streams'])
+    assert int(next(v for v in probe['streams'] if v['codec_type']=='video')['nb_frames'])==60
+    assert store.mutate(1,{'op':'undo'})['state']['layers']==[]

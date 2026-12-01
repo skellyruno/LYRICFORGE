@@ -4,6 +4,7 @@ No identity inference, metric depth, automatic scene insertion or editor default
 import math
 import cv2 as cv
 import numpy as np
+from studio_mv_editorial import affine_roi
 
 
 def _image(frame):
@@ -61,14 +62,15 @@ def radial(background,subject,mask,*,copies=6,radius=.20,height=.30,phase=0.,for
         angle=phase+2*math.pi*i/copies
         px=center[0]+radius*min(h,w)*math.sin(angle);py=center[1]-radius*min(h,w)*math.cos(angle)
         m=cv.getRotationMatrix2D((cw/2,ch/2),-math.degrees(angle),scale);m[:,2]+=(px-cw/2,py-ch/2)
-        layer=cv.warpAffine(rgba,m,(w,h),flags=cv.INTER_LINEAR,borderMode=cv.BORDER_CONSTANT)
+        roi,layer=affine_roi(rgba,m,(w,h))
+        if roi is None:continue
         alpha=layer[:,:,3:4];color=layer[:,:,:3]
         if light:
             ix=int(np.clip(round(px),0,w-1));iy=int(np.clip(round(py),0,h-1));r=max(2,round(min(h,w)*.04))
             local=float(luma[max(0,iy-r):iy+r+1,max(0,ix-r):ix+r+1].mean())
             gain=1+light*(np.clip((local+.15)/(source_luma+.15),.65,1.35)-1)
             color=np.minimum(color*gain,alpha)
-        out=color+out*(1-alpha)
+        out[roi]=color+out[roi]*(1-alpha)
     if occ is not None:out=out*(1-occ[:,:,None])+background.astype(np.float32)/255*occ[:,:,None]
     return np.rint(np.clip(out,0,1)*255).astype(np.uint8)
 

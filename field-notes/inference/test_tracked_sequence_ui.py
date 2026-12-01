@@ -95,6 +95,19 @@ def test_browser_region_drag(tmp_path):
             page.locator('#seqTracks').screenshot(path='tracked-timeline-lane.png')
             page.locator('#seqUndo').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 2')")
             assert 'SKELL MOTION' not in page.locator('#seqTracks').inner_text()
+            page.locator('#seqKind').select_option('editorial');page.locator('#seqEditorialMode').select_option('ghost')
+            page.locator('#seqEditorialPulse').check();page.locator('#seqEditorialOpacity').fill('0.5')
+            assert page.locator('#seqEditorialGhost').is_visible() and page.locator('#seqAsset').is_disabled()
+            page.locator('#seqEditorial').screenshot(path='editorial-controls.png')
+            page.locator('#seqPut').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 3')")
+            saved=page.request.get(f'http://127.0.0.1:{port}/api/projects/test/sequence').json()['state']['layers'][0]
+            assert saved['kind']=='editorial' and saved['mode']=='ghost' and saved['pulse'] is True and saved['opacity']==.5
+            page.locator('#seqTracks').screenshot(path='editorial-timeline.png')
+            page.get_by_role('button',name='Delayed ghost',exact=True).click();assert page.locator('#seqEditorialPulse').is_checked()
+            page.locator('#seqEditorialMode').select_option('collage');assert not page.locator('#seqEditorialGhost').is_visible()
+            page.locator('#seqPut').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 4')")
+            page.locator('#seqUndo').click();page.wait_for_function("document.querySelector('#seqStatus').textContent.includes('revision 5')")
+            assert 'Delayed ghost' in page.locator('#seqTracks').inner_text()
             browser.close()
     finally:
         server.should_exit=True;thread.join(timeout=5);sock.close()

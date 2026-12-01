@@ -2,6 +2,8 @@
 Local CFR sources only, bounded preview render, atomic publication after validation.
 """
 import json
+from collections import deque
+from studio_mv_editorial import GhostHistory, collage, refine_subject
 import math
 import os
 from pathlib import Path
@@ -69,7 +71,7 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
     if output in asset_paths.values() or output in plate_paths.values() or any(output in paths for paths in sprite_paths.values()):raise ValueError('Output would overwrite an asset')
     assets={k:cv.imread(str(v),cv.IMREAD_UNCHANGED) for k,v in asset_paths.items()};plates={k:cv.imread(str(v),cv.IMREAD_COLOR) for k,v in plate_paths.items()}
     for name,cfg in layers.items():
-        if not isinstance(cfg,dict) or cfg.get('mode') not in ('projection','radial','warp','participant'):raise ValueError('Unknown scene layer')
+        if not isinstance(cfg,dict) or cfg.get('mode') not in ('projection','radial','warp','participant','ghost','collage'):raise ValueError('Unknown scene layer')
         if cfg['mode']=='projection':
             art=assets.get(name)
             if art is None or art.ndim!=3 or art.shape[2]!=4 or art.dtype!=np.uint8 or max(art.shape[:2])>4096 or not np.any(art[:,:,3]):raise ValueError('Projection needs a valid transparent image')
@@ -85,6 +87,17 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                 art=assets.get(name)
                 if art is None or art.ndim!=3 or art.shape[2]!=4 or art.dtype!=np.uint8 or max(art.shape[:2])>4096 or not np.any(art[:,:,3]):raise ValueError('Participant needs a valid transparent image')
         if cfg['mode']=='radial' and (name not in plates or plates[name] is None or plates[name].shape[:2]!=(h,w)):raise ValueError('Radial plate must match output dimensions')
+        if cfg['mode'] in ('ghost','collage'):
+            delay=cfg.get('delay_frames',8)
+            if type(delay) is not int or not 1<=delay<=16:raise ValueError('Invalid editorial delay')
+            if cfg['mode']=='ghost':
+                region=cfg.get('region')
+                if not isinstance(region,(tuple,list)) or len(region)!=4 or any(type(v) not in (int,float) or not math.isfinite(v) for v in region):raise ValueError('Select a valid performer region')
+                x,y,rw,rh=region
+                if min(x,y)<0 or min(rw,rh)<=0 or x+rw>1 or y+rh>1:raise ValueError('Select a valid performer region')
+                GhostHistory(delay,cfg.get('offset',.20),cfg.get('opacity',.40),cfg.get('pulse',False))
+        if cfg['mode'] in ('radial','ghost') and type(cfg.get('refine_matte',cfg['mode']=='ghost')) is not bool:raise ValueError('Invalid matte refinement setting')
+        if cfg['mode'] in ('radial','ghost') and type(cfg.get('require_complete',cfg['mode']=='radial')) is not bool:raise ValueError('Invalid complete subject setting')
     audio=recipe.get('audio');audio=Path(audio).resolve(strict=True) if audio else None
     if audio==output:raise ValueError('Output would overwrite audio')
     duration=total/fps
@@ -139,10 +152,16 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                             stats['contact_support']=[];stats['contact_offset']=[];stats['contact_footprints']=[];stats['depth_levels']=[];participant_motion=None
                             if 'track_region' in cfg:
                                 participant_motion,track_stats=tracked_motion(paths[name],start,n,fps,cfg['track_region'],cfg['motion'],cfg['depth_anchor'],cancel=cancel);stats.update(track_stats)
-                        if mode=='radial':
+                        if mode in ('radial','ghost'):
                             from studio_performer import Performer,choose
                             if performer is None:performer=performer_factory() if performer_factory else Performer(body=True)
-                            matte=SelectedMatte(require_complete=cfg.get('require_complete',True));region=cfg['region']
+                            matte=SelectedMatte(require_complete=cfg.get('require_complete',mode=='radial'));region=cfg['region']
+                        if mode in ('ghost','collage'):
+                            delay=cfg.get('delay_frames',8)
+                            if n<=delay:raise ValueError('Editorial shot must exceed the donor delay')
+                            stats['effect_frames']=0
+                            if mode=='ghost':ghost=GhostHistory(delay,cfg.get('offset',.20),cfg.get('opacity',.40),cfg.get('pulse',False))
+                            else:history=deque(maxlen=delay+1);previous=None
                         for j in range(n):
                             cancel();ok,frame=cap.read()
                             if not ok or frame.shape!=(h,w,3) or int(round(cap.get(cv.CAP_PROP_POS_FRAMES)))!=start+j+1:raise ValueError('Incomplete scene footage')
@@ -167,14 +186,26 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                                 result,metrics=participant.render(frame,d,art,pos,anchor,shadow=cfg.get('shadow',.25),light=cfg.get('light',.6),opacity=cfg.get('opacity',1.),registration=cfg.get('registration'),contact_lock=cfg.get('contact_lock',False),exposure_match=cfg.get('exposure_match',False))
                                 if static is not None:static.verify_output(frame,result)
                                 stats['visibility'].append(metrics['visible']);stats['contact_support'].append(metrics['contact_support']);stats['contact_offset'].append(metrics['contact_offset_px']);stats['contact_footprints'].append(metrics['contact_footprints']);stats['depth_levels'].append(metrics['depth'])
-                            elif mode=='radial':
+                            elif mode in ('radial','ghost'):
                                 row=choose(performer.detect(frame,'pose'),region);alpha=selected_subject(frame,row);alpha,_=matte.update(frame,alpha);region=row['region']
-                                bg=warp_environment(plates[name],cfg.get('warp',0.),t*2*math.pi)
-                                result=radial(bg,frame,alpha,copies=cfg.get('copies',6),radius=cfg.get('radius',.2),height=cfg.get('height',.3),phase=t*cfg.get('rotation',.4),light=cfg.get('light',0.))
+                                donor,alpha=refine_subject(frame,alpha) if cfg.get('refine_matte',mode=='ghost') else (frame,alpha)
+                                if mode=='radial':
+                                    bg=warp_environment(plates[name],cfg.get('warp',0.),t*2*math.pi)
+                                    result=radial(bg,donor,alpha,copies=cfg.get('copies',6),radius=cfg.get('radius',.2),height=cfg.get('height',.3),phase=t*cfg.get('rotation',.4),light=cfg.get('light',0.))
+                                else:
+                                    result=ghost.render(frame,alpha,subject=donor)
+                                    stats['effect_frames']+=int(np.any(result!=frame))
+                            elif mode=='collage':
+                                small=cv.resize(frame,(96,54),interpolation=cv.INTER_AREA).astype(np.float32)
+                                if previous is not None and np.mean(np.abs(small-previous))/255>.18:history.clear()
+                                previous=small;history.append(frame.copy())
+                                if len(history)>delay:
+                                    result=collage(frame,history[0],t);stats['effect_frames']+=int(np.any(result!=frame))
                             elif mode=='warp':result=warp_environment(frame,cfg.get('amount',.10),t*2*math.pi)
                             proc.stdin.write(np.ascontiguousarray(result).tobytes());written+=1
                     finally:cap.release()
                     if mode=='participant' and static is not None:stats['stationary_surface']=static.report()
+                    if mode in ('ghost','collage') and stats['effect_frames']==0:raise ValueError('Editorial shot has no visible effect frames')
                     values=stats.pop('visibility')
                     if values:stats.update(min_visible=min(values),max_visible=max(values))
                     if 'contact_support' in stats:
