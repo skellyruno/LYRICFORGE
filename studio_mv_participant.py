@@ -5,6 +5,7 @@ import math
 import cv2 as cv
 import numpy as np
 from studio_mv_ambient import AmbientField, linear_over, linear_shadow
+from studio_mv_ground import receiver
 
 
 def motion_at(keys, frame):
@@ -67,14 +68,15 @@ class Participant:
     Fail closed on cuts, ambiguous planes, clipping or abrupt visibility loss.
     """
     def __init__(self):
-        self.gray=None;self.gain=None;self.visibility=None;self.failed=False;self.geometry=None;self.exposure_mode=None;self.ambient=AmbientField();self.ambient_mode=None
+        self.gray=None;self.gain=None;self.visibility=None;self.failed=False;self.geometry=None;self.exposure_mode=None;self.ambient=AmbientField();self.ambient_mode=None;self.ground_mode=None
 
-    def render(self,frame,depth,asset,placement,anchor,*,shadow=.25,light=.6,opacity=1.,registration=None,contact_lock=False,exposure_match=False,ambient_relight=False):
+    def render(self,frame,depth,asset,placement,anchor,*,shadow=.25,light=.6,opacity=1.,registration=None,contact_lock=False,exposure_match=False,ambient_relight=False,ground_contact=False):
         if self.failed:raise ValueError('Participant shot already rejected')
-        try:return self._render(frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock,exposure_match,ambient_relight)
+        try:return self._render(frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock,exposure_match,ambient_relight,ground_contact)
         except ValueError:self.failed=True;raise
 
-    def _render(self,frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock,exposure_match,ambient_relight):
+    def _render(self,frame,depth,asset,placement,anchor,shadow,light,opacity,registration,contact_lock,exposure_match,ambient_relight,ground_contact):
+        if type(ground_contact) is not bool or (ground_contact and not shadow>0) or (self.ground_mode is not None and self.ground_mode!=ground_contact):raise ValueError('Invalid or changed ground contact mode')
         if type(ambient_relight) is not bool or (ambient_relight and not exposure_match) or (self.ambient_mode is not None and self.ambient_mode!=ambient_relight):raise ValueError('Invalid or changed ambient relighting mode')
         if type(exposure_match) is not bool or (self.exposure_mode is not None and self.exposure_mode!=exposure_match):raise ValueError('Invalid or changed exposure match mode')
         if frame.dtype!=np.uint8 or frame.ndim!=3 or frame.shape[2]!=3 or not 32<=min(frame.shape[:2]) or max(frame.shape[:2])>1920:
@@ -160,14 +162,17 @@ class Participant:
             l0=min(l0,max(0,math.floor(x*w-7*sx)));r0=max(r0,min(w,math.ceil(x*w+7*sx)+1))
             t0=min(t0,max(0,math.floor(contact_bottom-7*sy)));b0=max(b0,min(h,math.ceil(contact_bottom+7*sy)+1))
         roi=np.s_[t0:b0,l0:r0];out=frame[roi].astype(np.float32)/255
-        support=0.;footprints=[]
-        if contact_lock:footprints=contact_footprints(a)
+        support=0.;footprints=[];ground_metrics=None
+        if contact_lock or ground_contact:footprints=contact_footprints(a)
         if shadow:
             gy,gx=np.ogrid[t0:b0,l0:r0];dist=((gx-x*w)/sx)**2+((gy-contact_bottom)/sy)**2
             local=d[roi];near=np.clip((local-level-.055)/.065,0,1);near=near*near*(3-2*near)
             ground=np.clip(1-np.abs(local-level)/.09,0,1)*(1-near)
+            if ground_contact:
+                connected,ground_metrics=receiver(local,float(level),footprints,(left-l0,top-t0),(th,tw))
+                ground*=connected
             falloff=np.exp(-.5*dist).astype(np.float32)
-            if footprints:falloff=footprint_shadow(gy,gx,falloff,footprints,left,top,th,tw)
+            if contact_lock and footprints:falloff=footprint_shadow(gy,gx,falloff,footprints,left,top,th,tw)
             support=float(np.sum(falloff*ground)/max(1e-6,falloff.sum()))
             transmission=1-(falloff*ground*shadow*opacity)[:,:,None]
             if ambient_relight:out=linear_shadow(out,transmission)
@@ -177,5 +182,5 @@ class Participant:
         if ambient_relight:out[local_sl]=linear_over(out[local_sl],layer[:,:,:3]*v,alpha)
         else:out[local_sl]=layer[:,:,:3]*v+out[local_sl]*(1-alpha)
         result=frame.copy();result[roi]=np.rint(np.clip(out,0,1)*255).astype(np.uint8)
-        self.gray=gray;self.gain=gain;self.visibility=visible;self.geometry=geometry;self.exposure_mode=exposure_match;self.ambient_mode=ambient_relight
-        return result,{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support,'contact_offset_px':offset,'contact_footprints':len(footprints),**({'ambient_field':ambient_metrics or dict(supported_fraction=0.,gain_min=1.,gain_max=1.)} if ambient_relight else {})}
+        self.gray=gray;self.gain=gain;self.visibility=visible;self.geometry=geometry;self.exposure_mode=exposure_match;self.ambient_mode=ambient_relight;self.ground_mode=ground_contact
+        return result,{'visible':visible,'depth':float(level),'light_gain':gain.tolist(),'contact_support':support,'contact_offset_px':offset,'contact_footprints':len(footprints),**({'ambient_field':ambient_metrics or dict(supported_fraction=0.,gain_min=1.,gain_max=1.)} if ambient_relight else {}),**({'ground_contact':ground_metrics} if ground_contact else {})}

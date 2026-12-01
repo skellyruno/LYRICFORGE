@@ -73,6 +73,7 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
     assets={k:cv.imread(str(v),cv.IMREAD_UNCHANGED) for k,v in asset_paths.items()};plates={k:cv.imread(str(v),cv.IMREAD_COLOR) for k,v in plate_paths.items()}
     for name,cfg in layers.items():
         if not isinstance(cfg,dict) or cfg.get('mode') not in ('projection','radial','warp','participant','ghost','collage'):raise ValueError('Unknown scene layer')
+        if 'ground_contact' in cfg and (type(cfg['ground_contact']) is not bool or cfg['mode']!='participant' or (cfg['ground_contact'] and (type(cfg.get('shadow',.25)) not in (int,float) or not 0<cfg.get('shadow',.25)<=.6))):raise ValueError('Ground contact requires participant contact shade')
         if 'ambient_relight' in cfg and (type(cfg['ambient_relight']) is not bool or cfg['mode']!='participant' or (cfg['ambient_relight'] and cfg.get('exposure_match') is not True)):raise ValueError('Ambient relight requires participant exposure matching')
         if 'depth_edge_refine' in cfg:
             if type(cfg['depth_edge_refine']) is not bool or cfg['mode'] not in ('projection','participant') or 'depth_anchor' not in cfg or 'static_surface' in cfg:raise ValueError('Edge refinement requires a moving relative-depth scene')
@@ -189,9 +190,10 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                                 if art is None:raise ValueError('Unreadable participant sprite')
                                 pos,anchor=participant_motion[j] if participant_motion is not None else (motion_at(cfg['motion'],j),cfg['depth_anchor'])
                                 if static is not None:static.check_placement(art,pos,anchor,cfg.get('registration'),cfg.get('contact_lock',False))
-                                result,metrics=participant.render(frame,d,art,pos,anchor,shadow=cfg.get('shadow',.25),light=cfg.get('light',.6),opacity=cfg.get('opacity',1.),registration=cfg.get('registration'),contact_lock=cfg.get('contact_lock',False),exposure_match=cfg.get('exposure_match',False),ambient_relight=cfg.get('ambient_relight',False))
+                                result,metrics=participant.render(frame,d,art,pos,anchor,shadow=cfg.get('shadow',.25),light=cfg.get('light',.6),opacity=cfg.get('opacity',1.),registration=cfg.get('registration'),contact_lock=cfg.get('contact_lock',False),exposure_match=cfg.get('exposure_match',False),ambient_relight=cfg.get('ambient_relight',False),ground_contact=cfg.get('ground_contact',False))
                                 if static is not None:static.verify_output(frame,result)
                                 stats['visibility'].append(metrics['visible']);stats['contact_support'].append(metrics['contact_support']);stats['contact_offset'].append(metrics['contact_offset_px']);stats['contact_footprints'].append(metrics['contact_footprints']);stats['depth_levels'].append(metrics['depth'])
+                                if 'ground_contact' in metrics:stats.setdefault('ground_receivers',[]).append(metrics['ground_contact'])
                                 if 'ambient_field' in metrics:stats.setdefault('ambient_fields',[]).append(metrics['ambient_field'])
                             elif mode in ('radial','ghost'):
                                 row=choose(performer.detect(frame,'pose'),region)
@@ -221,6 +223,8 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                     if mode in ('ghost','collage') and stats['effect_frames']==0:raise ValueError('Editorial shot has no visible effect frames')
                     values=stats.pop('visibility')
                     if values:stats.update(min_visible=min(values),max_visible=max(values))
+                    if 'ground_receivers' in stats:
+                        fields=stats.pop('ground_receivers');stats['ground_contact']={'min_foot_support':min(v['min_foot_support'] for v in fields),'min_receiver_fraction':min(v['receiver_fraction'] for v in fields),'max_receiver_fraction':max(v['receiver_fraction'] for v in fields),'frames':len(fields)}
                     if 'ambient_fields' in stats:
                         fields=stats.pop('ambient_fields');stats['ambient_relight']={'min_supported_fraction':min(v['supported_fraction'] for v in fields),'mean_supported_fraction':sum(v['supported_fraction'] for v in fields)/len(fields),'min_spatial_gain':min(v['gain_min'] for v in fields),'max_spatial_gain':max(v['gain_max'] for v in fields)}
                     if 'contact_support' in stats:
