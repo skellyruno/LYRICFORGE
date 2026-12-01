@@ -19,12 +19,16 @@ def _matte(mask,shape):
     return a
 
 
-def selected_subject(frame,row):
+def selected_subject(frame,row,*,strict=False):
     """Only a torso-supported per-pose matte is allowed, never all-person fallback."""
     from studio_performer_continuity import encode_subject_mask,subject_matte
     _image(frame)
     if row is None:return None
-    encoded=encode_subject_mask(row.get('pose_mask'),row['points'],row['valid'])
+    mask=row.get('pose_mask')
+    if strict:
+        from studio_mv_subject_gate import select_component
+        mask=select_component(mask,row['points'],row['valid'])
+    encoded=encode_subject_mask(mask,row['points'],row['valid'])
     return subject_matte(encoded,frame.shape[1],frame.shape[0])
 
 

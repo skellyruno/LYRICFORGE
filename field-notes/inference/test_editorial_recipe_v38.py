@@ -11,7 +11,8 @@ def test_editorial_recipe(tmp_path,monkeypatch,mode):
     subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=c=black:s=160x120:r=24:d=1,drawbox=x=30:y=25:w=35:h=70:color=white:t=fill','-c:v','libx264','-pix_fmt','yuv420p',str(source)],check=True,timeout=30)
     class Fake:
         def detect(self,frame,kind):return [{'region':[.18,.20,.24,.60]}]
-    def mask(frame,row):
+        def probability(self,frame):return np.ones(frame.shape[:2],np.float32)
+    def mask(frame,row,**kw):
         a=np.zeros(frame.shape[:2],np.float32);a[25:95,30:65]=1;return a
     monkeypatch.setattr(scene,'selected_subject',mask)
     cfg=dict(mode=mode,delay_frames=3)
@@ -19,6 +20,13 @@ def test_editorial_recipe(tmp_path,monkeypatch,mode):
     recipe=dict(fps=24,frames=24,size=[160,120],sources={'a':str(source)},performance=[0,24,'a',0],layers={'a':cfg})
     report=scene.render_recipe(recipe,output,performer_factory=Fake)
     assert report['frames']==24 and report['shots'][0]['effect_frames']>0
+    if mode=='ghost':
+        assert report['shots'][0]['min_person_support']==1.
+        class Unsupported(Fake):
+            def probability(self,frame):return np.zeros(frame.shape[:2],np.float32)
+        original=output.read_bytes()
+        with pytest.raises(ValueError,match='independent person support'):scene.render_recipe(recipe,output,performer_factory=Unsupported)
+        assert output.read_bytes()==original
     cap=cv.VideoCapture(str(output))
     try:
         cap.set(cv.CAP_PROP_POS_FRAMES,12);ok,f=cap.read();assert ok

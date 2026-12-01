@@ -4,6 +4,7 @@ Local CFR sources only, bounded preview render, atomic publication after validat
 import json
 from collections import deque
 from studio_mv_editorial import GhostHistory, collage, refine_subject
+from studio_mv_subject_gate import corroborate
 import math
 import os
 from pathlib import Path
@@ -72,6 +73,8 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
     assets={k:cv.imread(str(v),cv.IMREAD_UNCHANGED) for k,v in asset_paths.items()};plates={k:cv.imread(str(v),cv.IMREAD_COLOR) for k,v in plate_paths.items()}
     for name,cfg in layers.items():
         if not isinstance(cfg,dict) or cfg.get('mode') not in ('projection','radial','warp','participant','ghost','collage'):raise ValueError('Unknown scene layer')
+        if 'depth_scale_lock' in cfg:
+            if type(cfg['depth_scale_lock']) is not bool or cfg['mode'] not in ('projection','participant') or 'depth_anchor' not in cfg or 'static_surface' in cfg:raise ValueError('Scale lock requires a moving relative-depth scene')
         if cfg['mode']=='projection':
             art=assets.get(name)
             if art is None or art.ndim!=3 or art.shape[2]!=4 or art.dtype!=np.uint8 or max(art.shape[:2])>4096 or not np.any(art[:,:,3]):raise ValueError('Projection needs a valid transparent image')
@@ -132,11 +135,11 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                         if mode=='projection' and 'depth_anchor' in cfg:
                             from studio_scene_depth import RelativeDepth,TemporalDepth
                             if depth_model is None:depth_model=depth_factory() if depth_factory else RelativeDepth()
-                            depth=TemporalDepth(depth_model);placement=DepthPlacement()
+                            depth=TemporalDepth(depth_model,lock_scale=cfg.get('depth_scale_lock',False));placement=DepthPlacement()
                         if mode=='participant':
                             from studio_scene_depth import RelativeDepth,TemporalDepth
                             if depth_model is None:depth_model=depth_factory() if depth_factory else RelativeDepth()
-                            depth=TemporalDepth(depth_model);participant=Participant();static=None
+                            depth=TemporalDepth(depth_model,lock_scale=cfg.get('depth_scale_lock',False));participant=Participant();static=None
                             if 'static_surface' in cfg:
                                 if 'track_region' in cfg:raise ValueError('Stationary surface cannot use camera tracking')
                                 from studio_mv_static_surface import StaticSurfaceDepth
@@ -154,7 +157,7 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                                 participant_motion,track_stats=tracked_motion(paths[name],start,n,fps,cfg['track_region'],cfg['motion'],cfg['depth_anchor'],cancel=cancel);stats.update(track_stats)
                         if mode in ('radial','ghost'):
                             from studio_performer import Performer,choose
-                            if performer is None:performer=performer_factory() if performer_factory else Performer(body=True)
+                            if performer is None:performer=performer_factory() if performer_factory else Performer(body=True,mask=any(v.get('mode')=='ghost' for v in layers.values()))
                             matte=SelectedMatte(require_complete=cfg.get('require_complete',mode=='radial'));region=cfg['region']
                         if mode in ('ghost','collage'):
                             delay=cfg.get('delay_frames',8)
@@ -187,7 +190,13 @@ def render_recipe(recipe, output, *, depth_factory=None, performer_factory=None,
                                 if static is not None:static.verify_output(frame,result)
                                 stats['visibility'].append(metrics['visible']);stats['contact_support'].append(metrics['contact_support']);stats['contact_offset'].append(metrics['contact_offset_px']);stats['contact_footprints'].append(metrics['contact_footprints']);stats['depth_levels'].append(metrics['depth'])
                             elif mode in ('radial','ghost'):
-                                row=choose(performer.detect(frame,'pose'),region);alpha=selected_subject(frame,row);alpha,_=matte.update(frame,alpha);region=row['region']
+                                row=choose(performer.detect(frame,'pose'),region)
+                                alpha=selected_subject(frame,row,strict=True) if mode=='ghost' else selected_subject(frame,row)
+                                if mode=='ghost':
+                                    if alpha is None:raise ValueError('No unambiguous selected performer')
+                                    support=corroborate(alpha,performer.probability(frame))
+                                    stats['min_person_support']=min(stats.get('min_person_support',1.),support)
+                                alpha,_=matte.update(frame,alpha);region=row['region']
                                 donor,alpha=refine_subject(frame,alpha) if cfg.get('refine_matte',mode=='ghost') else (frame,alpha)
                                 if mode=='radial':
                                     bg=warp_environment(plates[name],cfg.get('warp',0.),t*2*math.pi)

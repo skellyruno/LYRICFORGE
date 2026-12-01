@@ -94,8 +94,9 @@ class TemporalDepth:
     Relative inverse depth only. No propagation across cuts, no metric scale,
     no assumption that a person mask is a depth map.
     """
-    def __init__(self,model,max_side=320):
-        self.model=model;self.max_side=max(64,min(518,int(max_side)))
+    def __init__(self,model,max_side=320,*,lock_scale=False):
+        if type(lock_scale) is not bool:raise ValueError('Invalid depth scale lock')
+        self.model=model;self.max_side=max(64,min(518,int(max_side)));self.lock_scale=lock_scale
         self.gray=None;self.previous=None
 
     def reset(self):
@@ -133,7 +134,13 @@ class TemporalDepth:
                 textured=cv.blur(np.abs(texture),(7,7))>1.5
                 valid &= textured
                 info['consistent_fraction']=float(valid.mean())
-                if valid.sum()>=256 and valid.mean()>=.12:
+                if self.lock_scale:
+                    from studio_mv_depth_gauge import align_current
+                    fit=align_current(depth,old,valid)
+                    if fit is None:
+                        self.reset();raise ValueError('Insufficient distributed relative-depth scale evidence')
+                    depth,metrics=fit;info['scale_lock']=metrics
+                elif valid.sum()>=256 and valid.mean()>=.12:
                     x,y=old[valid],depth[valid]
                     qx,qy=np.percentile(x,[15,50,85]),np.percentile(y,[15,50,85])
                     if qx[2]-qx[0]>.08:
