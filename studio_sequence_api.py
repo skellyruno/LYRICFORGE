@@ -37,6 +37,12 @@ class Request(BaseModel):
     encoder:str=Field(default='auto',pattern=r'^(auto|cpu|gpu)$')
     format:str=Field(default='720p',pattern=r'^(720p|1080p|2160p|portrait|square)$')
 
+class ScenePreviewRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    scene:dict
+    frame:int=Field(ge=0,le=1799,strict=True)
+    quality:str=Field(default='fast',pattern=r'^(fast|detail)$')
+
 class SceneRenderRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
     scene:dict
@@ -124,6 +130,18 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             result=sequence_review(state,a,body.instruction)
             store.snapshot(body.revision)
             return {**result,'revision':body.revision}
+        return respond(f)
+    @router.post('/scene-preview')
+    def scene_preview(pid:str,body:ScenePreviewRequest):
+        def f():
+            from studio_scene_preview import preview
+            _,_,_,store=context(pid);store.snapshot(body.revision)
+            backend=scene_kit.configured_backend()
+            if backend is None:raise ValueError('Optional local scene renderer is not configured')
+            result=preview(body.scene,body.frame,body.quality,backend=backend)
+            store.snapshot(body.revision)
+            png=result.pop('png')
+            return {**result,'image':'data:image/png;base64,'+base64.b64encode(png).decode('ascii'),'revision':body.revision}
         return respond(f)
     @router.post('/scene-render')
     def scene_render(pid:str,body:SceneRenderRequest):
