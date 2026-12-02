@@ -77,8 +77,15 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             page.locator('#cineAdd').click()
             expect(page.locator('#cineKeys tr')).to_have_count(3)
             page.locator('#cineKeys tr').nth(1).locator('input[type=number]').nth(1).fill('0.9')
+            page.locator('#cineKeys tr').nth(1).locator('input[type=number]').nth(1).press('Tab')
+            def frame_text(frame):
+                slider.evaluate("(e,f)=>{e.value=f;e.dispatchEvent(new Event('input',{bubbles:true}));}",frame)
+                return page.locator('#cineFrameInfo').inner_text().split(' · ')[2]
+            local_samples=[frame_text(i) for i in range(24)]
             page.locator('#cineCompile').click()
             expect(page.locator('#cineCurveLabel')).to_contain_text('Compiled native curve')
+            assert [frame_text(i) for i in range(24)]==local_samples
+            frame_text(2)
             expect(page.locator('#cineFrameInfo')).to_contain_text('0.900')
             expect(page.locator('#cineFrameInfo')).to_contain_text('exact')
             # Preview the exact current frame without publishing any media.
@@ -90,8 +97,10 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             page.locator('#cineDraftFrame').click()
             expect(page.locator('#cineFrameStatus')).to_contain_text('cached')
             assert page.locator('#cineDraftImage').get_attribute('src')==original
+            page.locator('#cinePresetPanel > summary').click()
             page.locator('#cinePreset').select_option('arc')
             page.locator('#cineApplyPreset').click()
+            page.locator('#cinePresetPanel > summary').click()
             page.locator('#cineCompile').click()
             expect(page.locator('#cineFrameInfo')).to_contain_text('0.900')
             page.locator('#cineDraftUndo').click()

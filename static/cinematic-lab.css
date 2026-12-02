@@ -39,3 +39,5 @@
 #cineLab #cineDraftImage,#cineLab #cinePreview{width:100%;height:100%;max-height:none;object-fit:contain;display:block;border:0;border-radius:0;margin:0}
 #cineLab #cineEmptyPicture{max-width:90%;text-align:center;padding:12px}
 #cineLab #cineFrameStatus{min-height:16px;font-variant-numeric:tabular-nums}
+
+#cineLab .cine-preset-panel{margin:5px 0 8px;color:#c4d0c7}#cineLab .cine-preset-panel summary{font-size:12px;font-weight:600;line-height:20px}#cineLab .cine-preset-panel .cine-toolbar{margin:5px 0 4px}#cineLab .cine-editor-pane .cine-toolbar{margin:6px 0}#cineLab .cine-keys-wrap td,#cineLab .cine-keys-wrap th{padding-top:4px;padding-bottom:4px}#cineLab #cineCurve{height:124px}
