@@ -34,6 +34,14 @@ class Request(BaseModel):
     encoder:str=Field(default='auto',pattern=r'^(auto|cpu|gpu)$')
     format:str=Field(default='720p',pattern=r'^(720p|1080p|portrait|square)$')
 
+class CinematicTrackRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    scene:dict
+    music_layer:str=Field(default='',max_length=40)
+    at:int=Field(default=0,ge=0,le=54000,strict=True)
+    channels:list[str]=Field(default_factory=lambda:['motion'],min_length=1,max_length=6)
+    radius:int=Field(default=6,ge=0,le=12,strict=True)
+
 def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_media,register_job,executor,jobs,job_lock,fail_job,check_cancel,sanitize_settings):
     router=APIRouter(prefix='/api/projects/{pid}/sequence')
     def context(pid):
@@ -75,6 +83,25 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     def get(pid:str):
         def f():
             _,_,a,store=context(pid);return {**store.get(),'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
+        return respond(f)
+    @router.post('/cinematic-tracks/compile')
+    def cinematic_tracks_compile(pid:str,body:CinematicTrackRequest):
+        def f():
+            import studio_cinematic_tracks as curves
+            _,_,_,store=context(pid);store.snapshot(body.revision)
+            scene=curves.from_legacy(body.scene) if body.scene.get('schema')==1 else curves.validate(body.scene)
+            result={'scene':scene,'fields':list(curves.FIELDS),'samples':curves.samples(scene),'revision':body.revision}
+            store.snapshot(body.revision)
+            return result
+        return respond(f)
+    @router.post('/cinematic-tracks/review')
+    def cinematic_tracks_review(pid:str,body:CinematicTrackRequest):
+        def f():
+            from studio_cinematic_track_review import review
+            _,_,a,store=context(pid);state=store.snapshot(body.revision)
+            result=review(state,a,body.scene,body.music_layer,body.at,body.channels,body.radius)
+            store.snapshot(body.revision)
+            return {**result,'revision':body.revision}
         return respond(f)
     @router.post('/footage')
     def upload_footage(pid:str,metadata:str=Form(...),file:UploadFile=File(...)):
