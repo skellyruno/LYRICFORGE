@@ -50,7 +50,7 @@ jobs:
     timeout-minutes: 8
     env:
       PYTHONPATH: "."
-      SCENE_BACKEND: "${{ runner.temp }}/skell-scene-renderer.exe"
+      SCENE_BACKEND: "./skell-scene-renderer.exe"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
