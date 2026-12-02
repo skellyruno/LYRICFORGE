@@ -22,7 +22,7 @@ jobs:
     env:
       LIBGL_ALWAYS_SOFTWARE: "1"
       PYTHONPATH: "."
-      SCENE_BACKEND: "${{ runner.temp }}/scene-renderer"
+      SCENE_BACKEND: "/tmp/skell-r13-scene-renderer"
       SCENE_PROOF_DIR: "scene-proof"
     steps:
       - uses: actions/checkout@v5
