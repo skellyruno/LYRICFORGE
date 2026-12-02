@@ -901,6 +901,15 @@ const cinematicLab=window.createSkellCinematicLab?.({
  context:()=>seqState?{id:studio.id,revision:seqState.revision,epoch:seqEpoch,error:seqState.media_error,busy:seqBusy||studio.busy,assets:seqAssets,layers:seqState.state.layers}:null,
  post:(route,body)=>post('/api/projects/'+studio.id+'/sequence/'+route,body),
  job:runJob,
+ showJob:(node,j)=>showStatus(node,j),
+ prepare:(asset,seconds)=>{
+   if(!seqState||seqBusy||studio.busy)throw Error('Sequence is busy.');
+   const at=Math.round(seconds*30),length=Math.floor(asset.duration*30+1e-7);
+   if(!Number.isFinite(seconds)||seconds<0||length<1||at+length>seqState.state.base.frames)throw Error('Take does not fit here; choose an earlier start or trim manually.');
+   seqStopEdit();$('seqKind').value='visual';seqAssetChoices();$('seqAsset').value=asset.id;
+   $('seqAt').value=at/30;$('seqLength').value=length/30;$('seqOffset').value=0;$('seqFade').value=0;$('seqFadeOut').value=0;
+   $('seqPut').scrollIntoView({block:'center',behavior:'auto'});
+ },
  setBusy:value=>{seqBusy=value;seqDraw();},
  reload:async()=>{seqBusy=false;await seqLoad();seqBusy=true;},
  url:route=>'/api/projects/'+studio.id+'/sequence/'+route

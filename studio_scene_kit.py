@@ -3,7 +3,7 @@ Independent camera, mechanical phase and light keyframes. Optional local EGL bac
 """
 from pathlib import Path
 import studio_cinematic_tracks as tracks
-import json, math, os, struct, subprocess, tempfile, hashlib, time
+import json, math, os, struct, subprocess, tempfile, hashlib, time, re
 TEMPLATES={'chamber','lock','seal'}
 FIELDS={'camera':(0.,2.),'angle':(0.,1.),'motion':(0.,2.),'exposure':(.25,2.),'light':(.1,2.),'atmosphere':(0.,2.)}
 FORMATS={(640,360),(960,540),(1280,720),(1920,1080),(3840,2160)}
@@ -55,33 +55,47 @@ def scene_id(scene,width,height):
     validate(scene)
     if (width,height) not in FORMATS:raise ValueError('Unsupported scene format')
     source=(ROOT/(scene['template']+'.frag')).read_bytes()+(ROOT/'renderer.c').read_bytes()
+    # Keep take identity tied to the bundled Windows implementation as well.
+    if (ROOT/'renderer-wgl.h').is_file():source+=(ROOT/'renderer-wgl.h').read_bytes()
     return 'scene-'+hashlib.sha256(json.dumps([scene,width,height],sort_keys=True,separators=(',',':')).encode()+source).hexdigest()[:16]
 
-def render(scene,out,*,backend,width=1280,height=720,timeout=600,cancel=None):
+def render(scene,out,*,backend,width=1280,height=720,timeout=600,cancel=None,progress=None):
     validate(scene)
     if (width,height) not in FORMATS or width*height*scene['frames']>MAX_PIXELS:raise ValueError('Scene exceeds render budget')
     backend=Path(backend).resolve(strict=True);out=Path(out);out.parent.mkdir(parents=True,exist_ok=True)
     if out.exists() or out.is_symlink():raise FileExistsError('Refusing to overwrite existing scene media')
     payload=tracks.renderer_payload(scene) if scene['schema']==2 else b''.join(struct.pack('=6f',*sample(scene,i)) for i in range(scene['frames']))
+    child_options={'creationflags':getattr(subprocess,'CREATE_NO_WINDOW',0)} if os.name=='nt' else {}
+    last_frame=0
+    def report(log):
+        nonlocal last_frame
+        if progress is None:return
+        marks=re.findall(r'^SKELL_FRAME (\d+)/(\d+)$',log.read_text(errors='replace'),re.M)
+        if marks:
+            n,total=map(int,marks[-1])
+            if total==scene['frames'] and last_frame<n<=total:
+                last_frame=n;progress(n)
     with tempfile.TemporaryDirectory(prefix='.scene-',dir=out.parent) as tmp:
         p=Path(tmp);keys=p/'keys.bin';keys.write_bytes(payload);video=p/'scene.mp4';log=p/'renderer.log'
         with keys.open('rb') as src,log.open('wb') as err:
-            r=subprocess.Popen([str(backend),str(ROOT/(scene['template']+'.frag')),str(width),str(height),str(scene['frames']),'0'],stdin=src,stdout=subprocess.PIPE,stderr=err);f=None
+            r=subprocess.Popen([str(backend),str(ROOT/(scene['template']+'.frag')),str(width),str(height),str(scene['frames']),'0'],stdin=src,stdout=subprocess.PIPE,stderr=err,**child_options);f=None
             try:
-                f=subprocess.Popen(['ffmpeg','-v','error','-nostdin','-f','rawvideo','-pixel_format','rgb24','-video_size',f'{width}x{height}','-framerate',str(scene['fps']),'-i','-','-an','-c:v','libx264','-threads','1','-preset','fast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart',str(video)],stdin=r.stdout,stdout=subprocess.DEVNULL,stderr=err)
+                f=subprocess.Popen(['ffmpeg','-v','error','-nostdin','-f','rawvideo','-pixel_format','rgb24','-video_size',f'{width}x{height}','-framerate',str(scene['fps']),'-i','-','-an','-c:v','libx264','-threads','1','-preset','fast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart',str(video)],stdin=r.stdout,stdout=subprocess.DEVNULL,stderr=err,**child_options)
                 r.stdout.close();deadline=time.monotonic()+timeout
                 while True:
                     if cancel:cancel()
+                    report(log)
                     if time.monotonic()>deadline:raise TimeoutError('Scene render exceeded time budget')
                     try:rc=f.wait(timeout=.25);break
                     except subprocess.TimeoutExpired:continue
                 rr=r.wait(timeout=10)
                 if cancel:cancel()
-                if rc or rr:raise RuntimeError('Scene render failed: '+log.read_text(errors='replace')[-500:])
+                if rc or rr:raise RuntimeError('Scene render failed: '+log.read_text(errors='replace')[-1200:])
+                report(log)
             finally:
                 for proc in (f,r):
                     if proc is not None and proc.poll() is None:proc.kill();proc.wait()
-        j=json.loads(subprocess.check_output(['ffprobe','-v','error','-count_frames','-select_streams','v:0','-show_entries','stream=nb_read_frames,width,height,r_frame_rate,avg_frame_rate,duration','-of','json',str(video)],timeout=60))['streams'][0]
+        j=json.loads(subprocess.check_output(['ffprobe','-v','error','-count_frames','-select_streams','v:0','-show_entries','stream=nb_read_frames,width,height,r_frame_rate,avg_frame_rate,duration','-of','json',str(video)],timeout=60,**child_options))['streams'][0]
         if (int(j['nb_read_frames']),j['width'],j['height'],j['r_frame_rate'])!=(scene['frames'],width,height,f"{scene['fps']}/1"):raise RuntimeError('Scene frame clock mismatch')
         if j["avg_frame_rate"]!=f"{scene['fps']}/1" or abs(float(j["duration"])-scene["frames"]/scene["fps"])>.001:raise RuntimeError("Scene duration mismatch")
         if cancel:cancel()

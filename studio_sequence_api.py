@@ -141,7 +141,10 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                     with job_lock:jobs[job].update(stage='scene_render',progress=5)
                     with tempfile.TemporaryDirectory(prefix='.scene-job-',dir=root) as tmp:
                         video=Path(tmp)/'take.mp4'
-                        scene_kit.render(scene,video,backend=backend,width=w,height=h,cancel=lambda:check_cancel(job))
+                        def report(n):
+                            with job_lock:jobs[job].update(stage='scene_render',progress=5+round(85*n/scene['frames']))
+                        scene_kit.render(scene,video,backend=backend,width=w,height=h,cancel=lambda:check_cancel(job),progress=report)
+                        with job_lock:jobs[job].update(stage='scene_publish',progress=96)
                         check_cancel(job)
                         with seq.LOCK:
                             check_cancel(job);key=cinematic_assets.publish(root,scene,video,w,h)

@@ -1,0 +1,125 @@
+"""Actual Sequence Studio page, real shader take, project-scoped API and editor."""
+import json, os, socket, subprocess, threading, time, uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from playwright.sync_api import sync_playwright, expect
+import uvicorn
+import studio_sequence_api as api
+
+def probe(path):
+    data=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(path)]))
+    return {'duration':float(data['format']['duration']),'has_video':any(s['codec_type']=='video' for s in data['streams']),'has_audio':any(s['codec_type']=='audio' for s in data['streams'])}
+
+def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
+    monkeypatch.setenv('SKELL_SCENE_RENDERER',os.environ['SCENE_BACKEND'])
+    source=tmp_path/'source.mp4'
+    subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=s=320x180:r=30:d=3','-c:v','libx264','-threads','1',str(source)],check=True)
+    project={'kind':'clip_source','status':'ready','source_file':'source.mp4','title':'Cinematic QA','clip_suggestions':[]}
+    app=FastAPI();jobs={};lock=threading.Lock();executor=ThreadPoolExecutor(max_workers=1)
+    def register(*args):
+        job=uuid.uuid4().hex
+        with lock:jobs[job]={'id':job,'status':'rendering','stage':'preparing','progress':0}
+        return job
+    def check_cancel(job):
+        with lock:
+            if jobs[job].get('cancel'):raise RuntimeError('Cancelled by you.')
+    def failed(job,exc,started):
+        with lock:jobs[job].update(status='error',stage='error',error=str(exc))
+    app.include_router(api.build_router(project_dir=lambda pid:tmp_path,read_project=lambda pid:project,broll_library=lambda:[],brand_asset=lambda k:None,probe_media=probe,register_job=register,executor=executor,jobs=jobs,job_lock=lock,fail_job=failed,check_cancel=check_cancel,sanitize_settings=lambda a:{}))
+    @app.get('/api/projects/test')
+    def info():return project
+    @app.get('/api/clips/capabilities')
+    def caps():return {}
+    @app.get('/api/jobs/{job}')
+    def get_job(job:str):
+        with lock:
+            if job not in jobs:raise HTTPException(404)
+            return dict(jobs[job])
+    @app.post('/api/jobs/{job}/cancel')
+    def cancel_job(job:str):
+        with lock:jobs[job]['cancel']=True
+        return {'ok':True}
+    app.mount('/static',StaticFiles(directory='static'),name='static')
+    sock=socket.socket();sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    server=uvicorn.Server(uvicorn.Config(app,log_level='warning'))
+    thread=threading.Thread(target=lambda:server.run(sockets=[sock]),daemon=True);thread.start()
+    try:
+        deadline=time.monotonic()+10
+        while not server.started and time.monotonic()<deadline:time.sleep(.05)
+        assert server.started
+        proof=Path(os.getenv('SCENE_PROOF_DIR','scene-proof'));proof.mkdir(parents=True,exist_ok=True)
+        with sync_playwright() as p:
+            b=p.chromium.launch(headless=True)
+            page=b.new_page(viewport={'width':1280,'height':900})
+            page.set_default_timeout(20000)
+            url=f'http://127.0.0.1:{port}'
+            page.goto(url+'/static/index.html?desktop=1',wait_until='domcontentloaded')
+            page.wait_for_function('typeof window.SkellyClips?.open === "function"')
+            page.evaluate("window.SkellyClips.open('test')")
+            page.locator('#clipReadyStep').wait_for(state='visible')
+            page.locator('#sequencePanel > summary').click()
+            expect(page.locator('#seqStatus')).to_contain_text('revision 0')
+            page.locator('#cineLab > summary').click()
+            expect(page.locator('#cineBackend')).to_contain_text('configured')
+            page.locator('#cineTemplate').select_option('lock')
+            page.locator('#cineSeconds').fill('0.25')
+            page.locator('#cineNew').click()
+            page.locator('#cineTrack').select_option('motion')
+            slider=page.locator('#cinePlayhead')
+            slider.focus();slider.press('Home');slider.press('ArrowRight');slider.press('ArrowRight')
+            expect(page.locator('#cineFrameInfo')).to_contain_text('Frame 2 / 5')
+            page.locator('#cineAdd').click()
+            expect(page.locator('#cineKeys tr')).to_have_count(3)
+            page.locator('#cineKeys tr').nth(1).locator('input[type=number]').nth(1).fill('0.9')
+            page.locator('#cineCompile').click()
+            expect(page.locator('#cineCurveLabel')).to_contain_text('Compiled native curve')
+            expect(page.locator('#cineFrameInfo')).to_contain_text('0.900')
+            expect(page.locator('#cineFrameInfo')).to_contain_text('exact')
+            page.locator('#cineQuality').select_option('preview')
+            page.locator('#cineRender').click()
+            expect(page.locator('#cineStatus')).to_contain_text('Registered scene-',timeout=90000)
+            expect(page.locator('#cinePreview')).to_be_visible()
+            take=page.locator('#cineTake').input_value()
+            assert take.startswith('scene-')
+            state=page.request.get(url+'/api/projects/test/sequence').json()
+            assert state['revision']==0 and state['state']['layers']==[]
+            assert any(a['id']==take and a['scene_settings']['tracks']['motion'][1]['value']==.9 for a in state['assets'])
+            page.locator('#cineLoad').click()
+            expect(page.locator('#cineKeys tr')).to_have_count(3)
+            page.locator('#cineCompile').click()
+            expect(page.locator('#cineCurveLabel')).to_contain_text('Compiled native curve')
+            page.locator('#cinePreview').evaluate('(v)=>{v.currentTime=0.08}')
+            page.wait_for_function("document.querySelector('#cinePreview').readyState >= 2")
+            page.locator('#cineLab').screenshot(path=str(proof/'r14-cinematic-lab-wide.png'))
+            page.set_viewport_size({'width':860,'height':720})
+            page.locator('#cineLab').screenshot(path=str(proof/'r14-cinematic-lab-compact.png'))
+            assert page.locator('#cineLab').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            page.locator('#cinePlace').click()
+            expect(page.locator('#seqKind')).to_have_value('visual')
+            expect(page.locator('#seqAsset')).to_have_value(take)
+            assert page.request.get(url+'/api/projects/test/sequence').json()['revision']==0
+            page.locator('#seqPut').click()
+            expect(page.locator('#seqStatus')).to_contain_text('revision 1')
+            state=page.request.get(url+'/api/projects/test/sequence').json()
+            assert state['state']['layers'][0]['asset']==take
+            page.locator('#seqUndo').click()
+            expect(page.locator('#seqStatus')).to_contain_text('revision 2')
+            assert page.request.get(url+'/api/projects/test/sequence').json()['state']['layers']==[]
+            # A long CPU scene is cancellable via the existing job API.
+            page.locator('#cineTemplate').select_option('chamber')
+            page.locator('#cineSeconds').fill('12');page.locator('#cineNew').click()
+            page.locator('#cineQuality').select_option('720p');page.locator('#cineRender').click()
+            page.locator('#cineStatus .cancel-job').wait_for(state='visible',timeout=20000)
+            page.locator('#cineStatus .cancel-job').click()
+            expect(page.locator('#cineStatus')).to_contain_text('Cancelled',timeout=30000)
+            state=page.request.get(url+'/api/projects/test/sequence').json()
+            assert state['revision']==2 and [a['id'] for a in state['assets'] if a.get('scene_settings')]==[take]
+            b.close()
+    finally:
+        server.should_exit=True;thread.join(timeout=10)
+        with lock:
+            for job in jobs.values():
+                if job['status']=='rendering':job['cancel']=True
+        executor.shutdown(wait=True,cancel_futures=True)
