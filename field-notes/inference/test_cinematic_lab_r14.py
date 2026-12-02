@@ -3,6 +3,7 @@ import json, os, socket, subprocess, threading, time, uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from playwright.sync_api import sync_playwright, expect
 import uvicorn
@@ -16,7 +17,8 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
     monkeypatch.setenv('SKELL_SCENE_RENDERER',os.environ['SCENE_BACKEND'])
     source=tmp_path/'source.mp4'
     subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=s=320x180:r=30:d=3','-c:v','libx264','-threads','1',str(source)],check=True)
-    project={'kind':'clip_source','status':'ready','source_file':'source.mp4','title':'Cinematic QA','clip_suggestions':[]}
+    project={'kind':'clip_source','status':'ready','source_file':'source.mp4','title':'Cinematic QA','clip_suggestions':[{'start':0.,'end':3.,'score':.8,'title':'Scene QA','reasons':['Local test fixture']}]}
+
     app=FastAPI();jobs={};lock=threading.Lock();executor=ThreadPoolExecutor(max_workers=1)
     def register(*args):
         job=uuid.uuid4().hex
@@ -30,6 +32,8 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
     app.include_router(api.build_router(project_dir=lambda pid:tmp_path,read_project=lambda pid:project,broll_library=lambda:[],brand_asset=lambda k:None,probe_media=probe,register_job=register,executor=executor,jobs=jobs,job_lock=lock,fail_job=failed,check_cancel=check_cancel,sanitize_settings=lambda a:{}))
     @app.get('/api/projects/test')
     def info():return project
+    @app.get('/api/projects/test/source')
+    def original():return FileResponse(source,media_type='video/mp4')
     @app.get('/api/clips/capabilities')
     def caps():return {}
     @app.get('/api/jobs/{job}')
@@ -90,10 +94,22 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             expect(page.locator('#cineKeys tr')).to_have_count(3)
             page.locator('#cineCompile').click()
             expect(page.locator('#cineCurveLabel')).to_contain_text('Compiled native curve')
-            page.locator('#cinePreview').evaluate('(v)=>{v.currentTime=0.08}')
-            page.wait_for_function("document.querySelector('#cinePreview').readyState >= 2")
+            expect(page.locator('#cinePreviewNote')).to_contain_text('Preview matches draft')
+            slider.focus();slider.press('End')
+            page.wait_for_function("(()=>{const v=document.querySelector('#cinePreview');return v.readyState>=2&&!v.seeking&&Math.abs(v.currentTime-5/24)<.025})()")
+            page.locator('#cineKeys tr').nth(1).locator('input[type=number]').nth(1).fill('1.1')
+            page.locator('#cineCompile').click()
+            expect(page.locator('#cinePreviewNote')).to_contain_text('Previous take')
+            page.locator('#cineLoad').click()
+            page.locator('#cineCompile').click()
+            expect(page.locator('#cineCurveLabel')).to_contain_text('Compiled native curve')
+            expect(page.locator('#cinePreviewNote')).to_contain_text('Preview matches draft')
+            page.wait_for_function("(()=>{const v=document.querySelector('#cinePreview');return v.readyState>=2&&!v.seeking&&Math.abs(v.currentTime-2/24)<.025})()")
+            assert page.locator('#cineMusic').is_disabled()
+            page.locator('#cineLab').evaluate("(e)=>e.scrollIntoView({block:'start'})")
             page.locator('#cineLab').screenshot(path=str(proof/'r14-cinematic-lab-wide.png'))
             page.set_viewport_size({'width':860,'height':720})
+            page.locator('#cineLab').evaluate("(e)=>e.scrollIntoView({block:'start'})")
             page.locator('#cineLab').screenshot(path=str(proof/'r14-cinematic-lab-compact.png'))
             assert page.locator('#cineLab').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
             page.locator('#cinePlace').click()

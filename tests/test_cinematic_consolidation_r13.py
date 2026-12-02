@@ -64,7 +64,8 @@ def test_real_layers_render(assets,tmp_path):
     j=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(out)]));v=next(x for x in j['streams'] if x['codec_type']=='video');a=next(x for x in j['streams'] if x['codec_type']=='audio');assert v['nb_frames']=='90' and float(a['duration'])==pytest.approx(3.,abs=.04)
     p=tmp_path/'frame.png';ff('-ss',1.5,'-i',out,'-frames:v',1,p)
     im=Image.open(p).convert('RGB').crop((160,220,480,330))
-    assert any(r>130 and 90<g<190 and b<130 for r,g,b in im.getdata())
+    pixels=np.asarray(im)
+    assert np.any((pixels[:,:,0]>130)&(pixels[:,:,1]>90)&(pixels[:,:,1]<190)&(pixels[:,:,2]<130))
 def test_stems_overlap_without_ducking(assets,tmp_path):
     s=seq.initial(assets)
     for name,gain in [('a',.12),('b',.15)]:
