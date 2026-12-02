@@ -34,11 +34,11 @@ def compare(actual,expected):
 
 
 def review(path,state,assets,width,height,*,cancel=lambda:None):
-    started=time.monotonic();rows=[];visuals=[x for x in state['layers'] if x['kind']=='visual'];live_count=sum(x['kind']=='participant' for x in state['layers'])
+    started=time.monotonic();rows=[];visuals=[x for x in state['layers'] if x['kind']=='visual' and 'camera' not in x];cine_count=sum(x['kind']=='title' or (x['kind']=='visual' and 'camera' in x) for x in state['layers']);live_count=sum(x['kind']=='participant' for x in state['layers'])
     for i,x in enumerate(visuals[:6]):
         lo=x['at']+x.get('fade_in',x['fade'])+1;hi=x['at']+x['length']-x.get('fade_out',x['fade'])-1
         # Do not compare during intentional fades, covered layers or transitions.
-        occupied=[(y['at'],y['at']+y['length']) for y in visuals[i+1:]]+[(t['at']-t['half'],t['at']+t['half']) for t in state['transitions']]
+        occupied=[(y['at'],y['at']+y['length']) for y in visuals[i+1:]]+[(y['at'],y['at']+y['length']) for y in state['layers'] if y['kind'] in ('title','tracked','editorial') or (y['kind']=='visual' and 'camera' in y)]+[(t['at']-t['half'],t['at']+t['half']) for t in state['transitions']]
         points=sorted({lo+(hi-lo)//3,lo+2*(hi-lo)//3}) if hi>lo else []
         points=[at for at in points if not any(a<=at<b for a,b in occupied)]
         samples=[]
@@ -50,4 +50,4 @@ def review(path,state,assets,width,height,*,cancel=lambda:None):
             except (OSError,ValueError,subprocess.TimeoutExpired):samples.append({'at_seconds':round(at/30,3),'status':'unavailable'})
         rows.append({'layer':x['id'],'asset':x['asset'],'samples':samples})
     counts={k:sum(s['status']==k for r in rows for s in r['samples']) for k in ('consistent','mismatch','unexpected_black','weak_visual_evidence','unavailable')}
-    return {'scope':'Two decoded sample frames per selected visual layer, up to six layers; not full decode or aesthetic certification.','layers':rows,'counts':counts,'unreviewed_layers':max(0,len(visuals)-6)+live_count,'unreviewed_participant_layers':live_count,'seconds':round(time.monotonic()-started,3),'needs_review':bool(counts['mismatch'] or counts['unexpected_black'] or counts['unavailable'] or counts['weak_visual_evidence'] or len(visuals)>6 or live_count or any(not r['samples'] for r in rows))}
+    return {'scope':'Two decoded sample frames per selected visual layer, up to six layers; not full decode or aesthetic certification.','layers':rows,'counts':counts,'unreviewed_layers':max(0,len(visuals)-6)+live_count+cine_count,'unreviewed_cinematic_layers':cine_count,'unreviewed_participant_layers':live_count,'seconds':round(time.monotonic()-started,3),'needs_review':bool(counts['mismatch'] or counts['unexpected_black'] or counts['unavailable'] or counts['weak_visual_evidence'] or len(visuals)>6 or live_count or cine_count or any(not r['samples'] for r in rows))}

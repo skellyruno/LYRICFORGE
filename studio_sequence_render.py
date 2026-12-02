@@ -9,6 +9,7 @@ import studio_sequence_quality as quality
 import studio_tracked_graphic as tracked
 import studio_mv_live_participant as live
 import studio_mv_live_editorial as editorial
+import studio_cinematic_layers as cine
 
 def run(args, cancel, timeout=1800):
     with tempfile.TemporaryFile() as err:
@@ -40,10 +41,17 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
         ordered=sorted(state['layers'],key=lambda x:x['kind']!='participant')
         for i,x in enumerate(ordered):
             n=x['length'];at=x['at'];dur=n/30;label=f'l{i}'
-            if x['kind']=='visual':
-                args+=['-ss',f"{x['offset']/30:.9f}",'-i',media(x['asset'])]
-                f=f'[{idx}:v]fps=30,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuva420p,trim=end_frame={n},setpts=PTS-STARTPTS'
-                fi=x.get('fade_in',x['fade']);fo=x.get('fade_out',x['fade'])
+            if x['kind'] in ('visual','title'):
+                if x['kind']=='title':
+                    plate=tmp/f'title-{i}.png';cine.title_plate(x['title'],width,height,plate)
+                    args+=['-loop','1','-framerate','30','-t',f'{dur:.9f}','-i',str(plate)]
+                    f=f'[{idx}:v]fps=30,format=rgba,trim=end_frame={n},setpts=PTS-STARTPTS'
+                    fi=x.get('fade_in',0);fo=x.get('fade_out',0)
+                else:
+                    args+=['-ss',f"{x['offset']/30:.9f}",'-i',media(x['asset'])]
+                    geometry=cine.camera_filter(x['camera'],x['offset'],width,height) if 'camera' in x else f'scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1'
+                    f=f'[{idx}:v]fps=30,{geometry},format=yuva420p,trim=end_frame={n},setpts=PTS-STARTPTS'
+                    fi=x.get('fade_in',x['fade']);fo=x.get('fade_out',x['fade'])
                 if fi:f+=f',fade=t=in:s=0:n={fi}:alpha=1'
                 if fo:f+=f',fade=t=out:s={n-fo}:n={fo}:alpha=1'
                 filters.append(f+f',setpts=PTS+{at}/30/TB[{label}]')
@@ -67,7 +75,7 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
                 filters.append(f'[{idx}:v]format=rgba,trim=end_frame={n},setpts=PTS-STARTPTS+{at}/30/TB[{label}]')
                 filters.append(f'[{video}][{label}]overlay=eof_action=pass:repeatlast=0:enable=gte(t\\,{at}/30)*lt(t\\,{at+n}/30)[v{i+1}]');video=f'v{i+1}'
             else:
-                if x['kind']=='music':args+=['-ss',f"{x['offset']/30:.9f}",'-i',media(x['asset'])]
+                if x['kind'] in ('music','stem'):args+=['-ss',f"{x['offset']/30:.9f}",'-i',media(x['asset'])]
                 else:
                     path=tmp/f'sfx-{i}.wav';a=array.array('h',edit.synth_sfx(x['effect']))
                     if sys.byteorder=='big':a.byteswap()
@@ -76,7 +84,7 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
                 f=f'[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=N/SR/TB,apad'
                 if x['kind']=='sfx' and x.get('offset',0):f+=f',atrim=start_sample={x["offset"]*1600},asetpts=N/SR/TB'
                 f+=f',atrim=end_sample={n*1600},volume={x["gain"]:.6f}'
-                if x['kind']=='music':
+                if x['kind'] in ('music','stem'):
                     if x['fade_in']:f+=f",afade=t=in:ss=0:ns={x['fade_in']*1600}"
                     if x['fade_out']:f+=f",afade=t=out:ss={(n-x['fade_out'])*1600}:ns={x['fade_out']*1600}"
                 f+=f',adelay={at*1600}S:all=1,apad,atrim=end_sample={samples}[{label}]';filters.append(f)

@@ -8,6 +8,7 @@ import studio_timeline as tl
 import studio_tracked_graphic as tracked
 import studio_mv_live_participant as live
 import studio_mv_live_editorial as editorial
+import studio_cinematic_layers as cine
 
 SCHEMA=1
 HISTORY=24
@@ -33,7 +34,7 @@ def initial(assets):
     return {'base':base,'layers':[],'transitions':[],'media':{'source':version(assets['source'])}}
 
 def used(state):
-    return {x for p in state['base']['pieces'] for x in (p['asset'],p['audio']) if x} | {x['asset'] for x in state['layers'] if x['kind'] not in ('sfx','tracked','editorial')}
+    return {x for p in state['base']['pieces'] for x in (p['asset'],p['audio']) if x} | {x['asset'] for x in state['layers'] if x['kind'] not in ('sfx','tracked','editorial','title')}
 
 def validate(state,assets,*,check_versions=True):
     base=state['base']; total=integer(base['frames'],1,tl.MAX_FRAMES)
@@ -56,15 +57,18 @@ def validate(state,assets,*,check_versions=True):
         if x['kind']=='visual':
             bounds(x['asset'],x['offset'],n,'has_video');integer(x['fade'],0,n//2)
             fi=integer(x.get('fade_in',x['fade']),0,n);integer(x.get('fade_out',x['fade']),0,n-fi)
+            if 'camera' in x:cine.camera(x['camera'],tl.duration_frames(assets[x['asset']]['duration']))
+        elif x['kind']=='title':
+            cine.title(x['title']);fi=integer(x.get('fade_in',0),0,n);integer(x.get('fade_out',0),0,n-fi)
         elif x['kind']=='tracked':
             tracked.validate(state,x)
         elif x['kind']=='participant':
             live.validate(state,x,assets)
         elif x['kind']=='editorial':
             editorial.validate(state,x)
-        elif x['kind']=='music':
+        elif x['kind'] in ('music','stem'):
             bounds(x['asset'],x['offset'],n,'has_audio');gain(x['gain']);integer(x['fade_in'],0,n);integer(x['fade_out'],0,n-x['fade_in'])
-            if type(x['duck']) is not bool:raise ValueError('Duck must be boolean')
+            if type(x['duck']) is not bool or (x['kind']=='stem' and x['duck']):raise ValueError('Invalid duck setting')
         elif x['kind']=='sfx':
             if x['effect'] not in SFX:raise ValueError('Unsupported effect')
             gain(x['gain']);integer(x.get('offset',0),0,tl.MAX_FRAMES-n)
@@ -116,11 +120,15 @@ def apply(state,action,assets):
     elif kind=='put':
         x=action['layer']; typ=x['kind']
         common={'id':x['id'],'kind':typ,'at':x['at'],'length':x['length']}
-        if typ=='visual': row={**common,'asset':x['asset'],'offset':x.get('offset',0),'fade':x.get('fade',0),**{k:x[k] for k in ('fade_in','fade_out') if k in x}}
+        if typ=='visual':
+            row={**common,'asset':x['asset'],'offset':x.get('offset',0),'fade':x.get('fade',0),**{k:x[k] for k in ('fade_in','fade_out') if k in x}}
+            if 'camera' in x:row['camera']=cine.camera(x['camera'],tl.duration_frames(assets[x['asset']]['duration']))
+            # Camera keys belong to the source clock, so ripple edits retain them.
+        elif typ=='title': row={**common,'title':cine.title(x['title']),'fade_in':x.get('fade_in',0),'fade_out':x.get('fade_out',0)}
         elif typ=='tracked': row={**common,**tracked.config(x)}
         elif typ=='participant': row={**common,**live.config(x)}
         elif typ=='editorial': row={**common,**editorial.config(x)}
-        elif typ=='music': row={**common,'asset':x['asset'],'offset':x.get('offset',0),'gain':x.get('gain',.15),'fade_in':x.get('fade_in',0),'fade_out':x.get('fade_out',0),'duck':x.get('duck',True)}
+        elif typ in ('music','stem'): row={**common,'asset':x['asset'],'offset':x.get('offset',0),'gain':x.get('gain',.15),'fade_in':x.get('fade_in',0),'fade_out':x.get('fade_out',0),'duck':x.get('duck',True) if typ=='music' else False}
         elif typ=='sfx': row={**common,'effect':x['effect'],'gain':x.get('gain',.12),'offset':x.get('offset',0)}
         else:raise ValueError('Unknown track kind')
         found=next((i for i,v in enumerate(s['layers']) if v['id']==row['id']),None)

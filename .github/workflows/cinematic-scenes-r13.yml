@@ -1,0 +1,43 @@
+name: Cinematic scene consolidation
+on:
+  pull_request:
+    paths:
+      - 'cinematic_scenes/**'
+      - 'studio_scene_*.py'
+      - 'studio_cinematic_*.py'
+      - 'studio_sequence*.py'
+      - 'static/cinematic-lab.*'
+      - 'static/autoclip.js'
+      - 'static/index.html'
+      - 'tests/test_cinematic_consolidation_r13.py'
+      - '.github/workflows/cinematic-scenes-r13.yml'
+  workflow_dispatch:
+concurrency:
+  group: cinematic-scenes-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  real-render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      PYTHONPATH: "."
+      SCENE_BACKEND: "${{ runner.temp }}/scene-renderer"
+      SCENE_PROOF_DIR: "scene-proof"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri ffmpeg fonts-dejavu-core
+      - run: python -m pip install numpy pytest Pillow fastapi uvicorn python-multipart httpx psutil opencv-python-headless
+      - run: bash cinematic_scenes/build-linux.sh "$SCENE_BACKEND"
+      - run: python -m py_compile studio_scene_kit.py studio_scene_assets.py studio_cinematic_layers.py studio_sequence.py studio_sequence_api.py studio_sequence_render.py studio_sequence_ripple.py studio_sequence_quality.py studio_sequence_visual_review.py
+      - run: node --check static/cinematic-lab.js && node --check static/autoclip.js
+      - run: python -m pytest -q tests/test_cinematic_tracks_r12.py tests/test_cinematic_consolidation_r13.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r13-native-scene-proof
+          path: scene-proof/
+          if-no-files-found: warn

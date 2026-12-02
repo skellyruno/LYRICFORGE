@@ -23,9 +23,9 @@ def ripple(state, instruction, assets):
     def fragment(x,lo,hi,at,*,second=False):
         y={**x,'at':at,'length':hi-lo}
         if second:y['id']=new_id(x['id'])
-        y['offset']=x.get('offset',0)+lo-x['at']
+        if x['kind']!='title':y['offset']=x.get('offset',0)+lo-x['at']
         if x['kind']=='visual':y['fade']=0
-        if x['kind'] in ('music','visual'):
+        if x['kind'] in ('music','visual','title','stem'):
             fi=x.get('fade_in',x.get('fade',0));fo=x.get('fade_out',x.get('fade',0))
             y['fade_in']=min(fi if lo==x['at'] else 0,y['length'])
             y['fade_out']=min(fo if hi==x['at']+x['length'] else 0,y['length']-y['fade_in'])
