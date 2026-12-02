@@ -107,7 +107,8 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             slider.focus();slider.press('Home');slider.press('ArrowRight');slider.press('ArrowRight')
             page.locator('#cineAutoPreview').check()
             expect(page.locator('#cineFrameStatus')).to_contain_text('Draft frame 2')
-            slider.press('ArrowRight')
+            slider.evaluate("(e)=>{for(const f of [3,8,12,3]){e.value=f;e.dispatchEvent(new Event('input',{bubbles:true}));}}")
+            expect(page.locator('#cineDraftImage')).to_be_visible()
             expect(page.locator('#cineFrameStatus')).to_contain_text('Draft frame 3')
             assert page.locator('#cineDraftImage').get_attribute('src')!=original
             page.locator('#cineAutoPreview').uncheck()

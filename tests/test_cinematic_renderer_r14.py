@@ -70,3 +70,15 @@ def test_progress_and_cancellation_through_ffmpeg(ready,tmp_path):
     with pytest.raises(RuntimeError,match='Test cancellation'):
         kit.render(scene,aborted,backend=ready,width=640,height=360,cancel=cancel)
     assert not aborted.exists() and not list(tmp_path.glob('.scene-*'))
+
+def test_stream_capability_probe(backend):
+    p=subprocess.run([backend,'--stream-probe'],capture_output=True,timeout=10)
+    assert p.returncode==0 and p.stdout.strip()==b'SKELL_STREAM_V1'
+
+
+def test_stream_pixels_match_fixed_protocol(ready):
+    shader=ROOT/'seal.frag';data=payload()
+    fixed=request(ready,shader,data)
+    streamed=subprocess.run([ready,str(shader),'320','180','3','stream-v1'],input=data,capture_output=True,timeout=90)
+    assert streamed.returncode==fixed.returncode==0
+    assert streamed.stdout==fixed.stdout and len(streamed.stdout)==3*320*180*3

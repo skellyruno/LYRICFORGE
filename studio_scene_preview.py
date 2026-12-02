@@ -9,6 +9,7 @@ import threading
 import os
 from PIL import Image
 import studio_scene_kit as kit
+import studio_scene_worker as worker
 
 SIZES={'fast':(320,180),'detail':(640,360)}
 _GATE=threading.Lock()
@@ -21,18 +22,21 @@ def _signature(path):
 
 @lru_cache(maxsize=32)
 def _render(backend_sig,shader_sig,shader_hash,width,height,payload):
-    options={'creationflags':getattr(subprocess,'CREATE_NO_WINDOW',0)} if os.name=='nt' else {}
-    try:
-        result=subprocess.run([backend_sig[0],shader_sig[0],str(width),str(height),'1','0'],
-                              input=payload,capture_output=True,timeout=25,**options)
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError('Scene preview timed out; try Fast preview') from exc
-    if result.returncode:
-        raise RuntimeError('Scene preview failed: '+result.stderr.decode(errors='replace')[-220:])
-    if len(result.stdout)!=width*height*3:
+    raw=worker.render((backend_sig,shader_sig,shader_hash,width,height),payload)
+    if raw is None:
+        options={'creationflags':getattr(subprocess,'CREATE_NO_WINDOW',0)} if os.name=='nt' else {}
+        try:
+            result=subprocess.run([backend_sig[0],shader_sig[0],str(width),str(height),'1','0'],
+                                  input=payload,capture_output=True,timeout=25,**options)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError('Scene preview timed out; try Fast preview') from exc
+        if result.returncode:
+            raise RuntimeError('Scene preview failed: '+result.stderr.decode(errors='replace')[-220:])
+        raw=result.stdout
+    if len(raw)!=width*height*3:
         raise RuntimeError('Scene preview returned an incomplete frame')
     out=io.BytesIO()
-    Image.frombytes('RGB',(width,height),result.stdout).save(out,format='PNG',compress_level=1)
+    Image.frombytes('RGB',(width,height),raw).save(out,format='PNG',compress_level=1)
     return out.getvalue()
 
 

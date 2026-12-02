@@ -34,6 +34,8 @@ typedef wchar_t argchar;
 #define ARG_MAIN wmain
 #define ARG_COMPARE wcscmp
 #define ARG_PROBE L"--probe"
+#define ARG_STREAM_PROBE L"--stream-probe"
+#define ARG_STREAM L"stream-v1"
 #define ARG_STRTOL wcstol
 #define ARG_OPEN(path) _wfopen(path,L"rb")
 #else
@@ -41,6 +43,8 @@ typedef char argchar;
 #define ARG_MAIN main
 #define ARG_COMPARE strcmp
 #define ARG_PROBE "--probe"
+#define ARG_STREAM_PROBE "--stream-probe"
+#define ARG_STREAM "stream-v1"
 #define ARG_STRTOL strtol
 #define ARG_OPEN(path) fopen(path,"rb")
 #endif
@@ -54,6 +58,8 @@ int ARG_MAIN(int argc,argchar **argv){
 #else
  EGLDisplay d=NULL;EGLSurface surface=NULL;EGLContext context=NULL;
 #endif
+ if(argc==2&&ARG_COMPARE(argv[1],ARG_STREAM_PROBE)==0){fputs("SKELL_STREAM_V1\n",stdout);return fflush(stdout)==EOF?1:0;}
+ int streaming=argc==6&&ARG_COMPARE(argv[5],ARG_STREAM)==0;
  int probe=argc==2&&ARG_COMPARE(argv[1],ARG_PROBE)==0;
  if(!probe&&(argc!=6||!integer(argv[2],16,3840,&w)||!integer(argv[3],16,2160,&h)||!integer(argv[4],1,1800,&n)||w%2||h%2)){fputs("Invalid renderer clock/dimensions\n",stderr);return 1;}
  if(!probe&&!(src=load(argv[1]))){fputs("Cannot load shader\n",stderr);goto end;}
@@ -76,7 +82,7 @@ int ARG_MAIN(int argc,argchar **argv){
  glUseProgram(p);glGenVertexArrays(1,&vao);glBindVertexArray(vao);glViewport(0,0,w,h);glPixelStorei(GL_PACK_ALIGNMENT,1);
  GLint res=glGetUniformLocation(p,"res"),cam=glGetUniformLocation(p,"cam"),mode=glGetUniformLocation(p,"mode"),mech=glGetUniformLocation(p,"mechanism"),light=glGetUniformLocation(p,"lighting");glUniform2f(res,(float)w,(float)h);
  size_t stride=(size_t)w*3;buf=malloc(stride*(size_t)h);if(!buf)goto end;
- for(int i=0;i<n;i++){float v[6];if(fread(v,sizeof(float),6,stdin)!=6){fputs("Truncated animation payload\n",stderr);goto end;}for(int j=0;j<6;j++)if(!isfinite(v[j])){fputs("Nonfinite animation value\n",stderr);goto end;}glUniform1f(cam,v[0]);glUniform1f(mode,v[1]);glUniform1f(mech,v[2]);glUniform3f(light,v[3],v[4],v[5]);glDrawArrays(GL_TRIANGLES,0,3);glReadPixels(0,0,w,h,GL_RGB,GL_UNSIGNED_BYTE,buf);GLenum err=glGetError();if(err){fprintf(stderr,"OpenGL error %x at frame %d\n",err,i);goto end;}for(int y=h-1;y>=0;y--)if(fwrite(buf+(size_t)y*stride,1,stride,stdout)!=stride){fputs("Raw frame output failed\n",stderr);goto end;}fprintf(stderr,"SKELL_FRAME %d/%d\n",i+1,n);fflush(stderr);}
+ for(int i=0;i<n;i++){float v[6];size_t got=fread(v,1,sizeof(v),stdin);if(streaming&&got==0&&feof(stdin)&&!ferror(stdin)){rc=0;goto end;}if(got!=sizeof(v)){fputs("Truncated animation payload\n",stderr);goto end;}for(int j=0;j<6;j++)if(!isfinite(v[j])){fputs("Nonfinite animation value\n",stderr);goto end;}glUniform1f(cam,v[0]);glUniform1f(mode,v[1]);glUniform1f(mech,v[2]);glUniform3f(light,v[3],v[4],v[5]);glDrawArrays(GL_TRIANGLES,0,3);glReadPixels(0,0,w,h,GL_RGB,GL_UNSIGNED_BYTE,buf);GLenum err=glGetError();if(err){fprintf(stderr,"OpenGL error %x at frame %d\n",err,i);goto end;}for(int y=h-1;y>=0;y--)if(fwrite(buf+(size_t)y*stride,1,stride,stdout)!=stride){fputs("Raw frame output failed\n",stderr);goto end;}if(streaming&&fflush(stdout)==EOF){fputs("Raw frame flush failed\n",stderr);goto end;}fprintf(stderr,"SKELL_FRAME %d/%d\n",i+1,n);fflush(stderr);}
  if(fgetc(stdin)!=EOF||ferror(stdin)||fflush(stdout)==EOF){fputs("Animation payload/output mismatch\n",stderr);goto end;}rc=0;
  end: if(current){if(vao)glDeleteVertexArrays(1,&vao);if(p)glDeleteProgram(p);if(vs)glDeleteShader(vs);if(fs)glDeleteShader(fs);}
 #ifdef _WIN32
