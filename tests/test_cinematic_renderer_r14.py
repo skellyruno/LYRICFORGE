@@ -82,3 +82,7 @@ def test_stream_pixels_match_fixed_protocol(ready):
     streamed=subprocess.run([ready,str(shader),'320','180','3','stream-v1'],input=data,capture_output=True,timeout=90)
     assert streamed.returncode==fixed.returncode==0
     assert streamed.stdout==fixed.stdout and len(streamed.stdout)==3*320*180*3
+
+def test_stage_capability_probe(backend):
+    p=subprocess.run([backend,'--stage-probe'],capture_output=True,timeout=10)
+    assert p.returncode==0 and p.stdout.strip()==b'SKELL_STAGE_V1'

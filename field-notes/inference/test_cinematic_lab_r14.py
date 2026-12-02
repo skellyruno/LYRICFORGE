@@ -196,7 +196,7 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             image=frame()
             page.locator('#stageTime').evaluate("(e)=>{e.value='3';e.dispatchEvent(new Event('input',{bubbles:true}));}")
             page.wait_for_function("(p)=>document.querySelector('#stageCanvas').dataset.frame==='3.0000'&&document.querySelector('#stageCanvas').toDataURL()!==p",arg=image)
-            page.locator('#cineStage > .stage-section > summary').click()
+            page.locator('#stageDraftPanel > summary').click()
             page.locator('#stageExport').click()
             draft=json.loads(page.locator('#stageJson').input_value())
             assert draft['version']==1 and len(draft['objects'])==2 and draft['objects'][0]['metal']==.1
@@ -209,7 +209,7 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             page.locator('#stageImport').click()
             expect(page.locator('#stageStatus')).to_contain_text('Draft imported')
             page.locator('#stageReset').click()
-            page.locator('#cineStage > .stage-section > summary').click()
+            page.locator('#stageDraftPanel > summary').click()
             page.locator('#stageCanvas').scroll_into_view_if_needed()
             page.wait_for_function("document.querySelector('#stageCanvas').dataset.frame==='0.0000'")
             page.set_viewport_size({'width':1280,'height':900})
@@ -219,9 +219,81 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             page.locator('#cineStage').evaluate("(e)=>e.scrollIntoView({block:'start'})")
             page.locator('#cineStage').screenshot(path=str(proof/'r17-stage-compact.png'))
             assert page.locator('#cineStage').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            # Render a real editable stage to a project-local take, then composite it.
+            import base64, io, shutil
+            import numpy as np
+            from PIL import Image
+            from studio_stage_scene import frame_values
+            import struct
+            page.locator('#stageCanvas').scroll_into_view_if_needed()
+            page.locator('#stageQuality').select_option('640')
+            page.locator('#stageDraftPanel > summary').click()
+            page.locator('#stageExport').click()
+            stage_settings=json.loads(page.locator('#stageJson').input_value())
+            stage_settings['duration']=1.0
+            page.locator('#stageJson').fill(json.dumps(stage_settings))
+            page.locator('#stageImport').click()
+            expect(page.locator('#stageStatus')).to_contain_text('Draft imported')
+            page.locator('#stageDraftPanel > summary').click()
+            stage.scroll_into_view_if_needed()
+            page.wait_for_function("document.querySelector('#stageCanvas').width===640&&document.querySelector('#stageCanvas').dataset.frame==='0.0000'")
+            snap=stage.evaluate("(e)=>e.toDataURL('image/png')")
+            pixels=np.asarray(Image.open(io.BytesIO(base64.b64decode(snap.split(',')[1]))).convert('RGB'))
+            s={'schema':3,'template':'stage','fps':24,'frames':24,'stage':stage_settings}
+            import studio_scene_kit as kit
+            raw=subprocess.check_output([os.environ['SCENE_BACKEND'],str(kit.ROOT/'stage.frag'),'640','360','1','stage-v1'],input=struct.pack('=109f',*frame_values(s,0)),stderr=subprocess.DEVNULL)
+            native=np.frombuffer(raw,dtype=np.uint8).reshape(360,640,3)
+            assert np.abs(pixels.astype(float)-native).mean()<3
+            Image.fromarray(native).save(proof/'r18-stage-native-frame.png')
+            page.locator('#stageTakePanel > summary').click()
+            expect(page.locator('#stageNativeHint')).to_contain_text('configured')
+            page.locator('#stageOutput').select_option('preview')
+            page.locator('#stageRender').click()
+            expect(page.locator('#stageJob')).to_contain_text('Registered scene-',timeout=120000)
+            stage_take=page.locator('#stageTakes').input_value()
+            state=page.request.get(url+'/api/projects/test/sequence').json()
+            assert state['revision']==2 and not state['state']['layers']
+            asset=next(a for a in state['assets'] if a['id']==stage_take)
+            assert asset['scene_settings']==s and asset['duration']==1.
+            assert not any(x.get_attribute('value')==stage_take for x in page.locator('#cineTake option').all())
+            video=page.request.get(url+'/api/projects/test/sequence/cinematic-media/'+stage_take)
+            assert video.ok
+            (proof/'r18-native-stage-take.mp4').write_bytes(video.body())
+            page.locator('#stageLoadTake').click()
+            expect(page.locator('#stageJob')).to_contain_text('Editable copy loaded')
+            expect(page.locator('#stageTakeVideo')).to_be_visible()
+            page.set_viewport_size({'width':1280,'height':900})
+            page.locator('#stageTakePanel').screenshot(path=str(proof/'r18-native-take-controls.png'))
+            page.locator('#stageAt').fill('0.5')
+            page.locator('#stagePlace').click()
+            expect(page.locator('#seqAsset')).to_have_value(stage_take)
+            page.locator('#seqPut').click()
+            expect(page.locator('#seqStatus')).to_contain_text('revision 3')
+            state=page.request.get(url+'/api/projects/test/sequence').json()
+            assert state['state']['layers'][0]['asset']==stage_take
+            result=page.request.post(url+'/api/projects/test/sequence/render',data={'revision':3,'format':'720p','encoder':'cpu'})
+            assert result.ok,result.text()
+            jobid=result.json()['job_id']
+            deadline=time.monotonic()+120
+            while time.monotonic()<deadline:
+                job=page.request.get(url+'/api/jobs/'+jobid).json()
+                if job['status'] in ('done','error','cancelled'):break
+                time.sleep(.2)
+            assert job['status']=='done',job
+            movie=page.request.get(url+job['outputs']['video'])
+            assert movie.ok
+            dest=proof/'r18-sequence-composite.mp4';dest.write_bytes(movie.body())
+            decoded=subprocess.check_output(['ffmpeg','-v','error','-ss','0.8','-i',str(dest),'-frames:v','1','-vf','scale=640:360','-f','rawvideo','-pix_fmt','rgb24','-'])
+            composite=np.frombuffer(decoded,dtype=np.uint8).reshape(360,640,3)
+            ref=subprocess.check_output(['ffmpeg','-v','error','-ss','0.3','-i',str(proof/'r18-native-stage-take.mp4'),'-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-'])
+            expected=np.frombuffer(ref,dtype=np.uint8).reshape(360,640,3)
+            assert np.abs(composite.astype(float)-expected).mean()<8
+            page.locator('#seqUndo').click()
+            expect(page.locator('#seqStatus')).to_contain_text('revision 4')
+            state=page.request.get(url+'/api/projects/test/sequence').json()
+            assert not state['state']['layers'] and any(a['id']==stage_take for a in state['assets'])
             page.locator('#cineStage > summary').click()
             expect(page.locator('#stagePlay')).to_have_text('Play')
-            assert page.request.get(url+'/api/projects/test/sequence').json()['revision']==2
             b.close()
     finally:
         server.should_exit=True;thread.join(timeout=10)

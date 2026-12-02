@@ -43,6 +43,7 @@ def _render(backend_sig,shader_sig,shader_hash,width,height,payload):
 def preview(scene,frame,quality,*,backend):
     """Render only the selected native sample; no FFmpeg, media files or timeline edits."""
     kit.validate(scene)
+    if scene['schema']==3:raise ValueError('Use the live 3D Stage viewport for object previews')
     if type(frame) is not int or not 0<=frame<scene['frames']:
         raise ValueError('Frame outside scene')
     if quality not in SIZES:

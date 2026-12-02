@@ -27,6 +27,8 @@
  X(void,glViewport,(GLint,GLint,GLsizei,GLsizei)) \
  X(void,glUniform2f,(GLint,float,float)) \
  X(void,glUniform1f,(GLint,float)) \
+ X(void,glUniform1i,(GLint,GLint)) \
+ X(void,glUniform4fv,(GLint,GLsizei,const float*)) \
  X(void,glUniform3f,(GLint,float,float,float)) \
  X(void,glDrawArrays,(GLenum,GLint,GLsizei)) \
  X(void,glPixelStorei,(GLenum,GLint)) \

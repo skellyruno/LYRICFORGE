@@ -16,6 +16,7 @@ import studio_edit as edit
 from studio_timeline_api import FORMATS
 import studio_scene_kit as scene_kit
 import studio_scene_assets as cinematic_assets
+import studio_stage_scene as stage_scene
 SEQUENCE_FORMATS={**FORMATS,'2160p':(3840,2160)}
 
 class Mutation(BaseModel):
@@ -99,7 +100,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     @router.get('')
     def get(pid:str):
         def f():
-            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
+            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
         return respond(f)
     @router.post('/cinematic-tracks/compile')
     def cinematic_tracks_compile(pid:str,body:CinematicTrackRequest):
@@ -107,6 +108,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             import studio_cinematic_tracks as curves
             _,_,_,store=context(pid);store.snapshot(body.revision)
             scene_kit.validate(body.scene)
+            if body.scene['schema']==3:raise ValueError('Use the 3D Scene Stage for editable objects')
             scene=curves.from_legacy(body.scene) if body.scene.get('schema')==1 else curves.validate(body.scene)
             result={'scene':scene,'fields':list(curves.FIELDS),'samples':curves.samples(scene),'revision':body.revision}
             store.snapshot(body.revision)
@@ -118,6 +120,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             from studio_cinematic_track_review import review
             _,_,a,store=context(pid);state=store.snapshot(body.revision)
             scene_kit.validate(body.scene)
+            if body.scene['schema']==3:raise ValueError('Use the 3D Scene Stage for editable objects')
             result=review(state,a,body.scene,body.music_layer,body.at,body.channels,body.radius)
             store.snapshot(body.revision)
             return {**result,'revision':body.revision}
@@ -150,6 +153,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             scene=scene_kit.validate(body.scene)
             backend=scene_kit.configured_backend()
             if backend is None:raise ValueError('Optional local scene renderer is not configured')
+            if scene['schema']==3 and not stage_scene.supported(backend):raise ValueError('Install a stage-capable native renderer (R18 or newer)')
             w,h=scene_kit.render_size(scene,body.format);ident=scene_kit.scene_id(scene,w,h)
             if ident in a:raise ValueError('This immutable take already exists; choose it in the picture asset list')
             job=register_job(pid,'cinematic_scene',sanitize_settings(data.get('settings') or {}))
