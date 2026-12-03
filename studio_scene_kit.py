@@ -63,7 +63,7 @@ def scene_id(scene,width,height):
     if scene['schema']==3:source+=Path(stage.__file__).read_bytes()
     return 'scene-'+hashlib.sha256(json.dumps([scene,width,height],sort_keys=True,separators=(',',':')).encode()+source).hexdigest()[:16]
 
-def render(scene,out,*,backend,width=1280,height=720,timeout=600,cancel=None,progress=None):
+def render(scene,out,*,backend,width=1280,height=720,timeout=600,cancel=None,progress=None,stage_payload=None):
     validate(scene)
     if (width,height) not in FORMATS or width*height*scene['frames']>MAX_PIXELS:raise ValueError('Scene exceeds render budget')
     backend=Path(backend).resolve(strict=True);out=Path(out);out.parent.mkdir(parents=True,exist_ok=True)
@@ -71,6 +71,10 @@ def render(scene,out,*,backend,width=1280,height=720,timeout=600,cancel=None,pro
     is_stage=scene['schema']==3
     if is_stage and not stage.supported(backend):raise ValueError('Install a stage-capable native renderer (R18 or newer)')
     payload=stage.payload(scene) if is_stage else tracks.renderer_payload(scene) if scene['schema']==2 else b''.join(struct.pack('=6f',*sample(scene,i)) for i in range(scene['frames']))
+    if stage_payload is not None:
+        if not is_stage or type(stage_payload) is not bytes or len(stage_payload)!=scene['frames']*109*4:
+            raise ValueError('Invalid internal directed stage payload')
+        payload=stage_payload
     child_options={'creationflags':getattr(subprocess,'CREATE_NO_WINDOW',0)} if os.name=='nt' else {}
     last_frame=0
     def report(log):
