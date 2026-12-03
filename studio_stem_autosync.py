@@ -19,6 +19,19 @@ def decode(asset, offset, frames):
     return np.pad(pcm[:expected],(0,max(0,expected-len(pcm))))
 
 
+def unambiguous(reference,query,candidate):
+    """Reject a competing occurrence hidden by the original feature-grid phase."""
+    best=float(candidate['score']);runner=-1.;center=candidate['offset']
+    for shift in range(0,alignment.HOP,alignment.HOP//4):
+        features=alignment.features(reference[shift:]);curve=alignment.score_curve(features,query)
+        if not len(curve):continue
+        times=(np.arange(len(curve))*alignment.HOP+shift)/alignment.RATE
+        near=np.abs(times-center)<=.32
+        if near.any():best=max(best,float(curve[near].max()))
+        if (~near).any():runner=max(runner,float(curve[~near].max()))
+    return math.isfinite(best) and math.isfinite(runner) and best-runner>=.12
+
+
 def suggest(state,assets,mix_layer,cameras,*,cancel=lambda:None,progress=lambda n:None):
     tracks=[x for x in state['layers'] if x['id']==mix_layer and x['kind'] in ('music','stem') and x['gain']>0]
     if len(tracks)!=1:raise ValueError('Choose an audible reference mix')
@@ -38,8 +51,9 @@ def suggest(state,assets,mix_layer,cameras,*,cancel=lambda:None,progress=lambda 
             if clock is None:raise ValueError('Camera audio/video clock not supported')
             total=math.floor(clock*30+1e-7);lo,hi=cam.get('approved_range',(0,total));hi=min(hi,total)
             if not 0<=lo<hi or hi-lo<n:raise ValueError('Camera lacks approved full mix coverage')
-            candidate=alignment.align(alignment.features(decode(cam,lo,hi-lo)),query)
-            if candidate is None:raise ValueError('Scratch match ambiguous or weak')
+            reference=decode(cam,lo,hi-lo)
+            candidate=alignment.align(alignment.features(reference),query)
+            if candidate is None or not unambiguous(reference,query,candidate):raise ValueError('Scratch match ambiguous or weak')
             offset=lo+round(candidate['offset']*30)
             if offset<lo or offset+n>hi:raise ValueError('Aligned excerpt exceeds camera range')
             check_range(assets,key,'has_video',offset,n)
