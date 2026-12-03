@@ -55,10 +55,10 @@ def compile_direction(scene,selected,*,cancel=None):
     if abs(len(x)-expected)>320:raise ValueError('Soundtrack decoded shorter than its timeline range')
     x=np.pad(x[:expected],(0,max(0,expected-len(x))))
     # Match the selected source range and its authored fades; mix-dependent ducking is not modeled.
-    time=selected['relative']+np.arange(len(x),dtype=np.float64)*30/16000
+    layer_frames=selected['relative']+np.arange(len(x),dtype=np.float64)*30/16000
     fade=np.ones(len(x))
-    if selected['fade_in']:fade=np.minimum(fade,time/selected['fade_in'])
-    if selected['fade_out']:fade=np.minimum(fade,(selected['layer_length']-time)/selected['fade_out'])
+    if selected['fade_in']:fade=np.minimum(fade,layer_frames/selected['fade_in'])
+    if selected['fade_out']:fade=np.minimum(fade,(selected['layer_length']-layer_frames)/selected['fade_out'])
     x=(x*np.clip(fade,0,1)).astype(np.float32)
     if not np.isfinite(x).all() or np.max(np.abs(x))<1e-5:raise ValueError('Selected audio range is silent')
     score=Score(cinema.audio_map(x),scene['fps'])
