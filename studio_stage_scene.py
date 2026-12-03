@@ -37,7 +37,13 @@ def _linear(x):
 def frame_values(scene,frame):
     validate(scene)
     if type(frame) is not int or not 0<=frame<scene['frames']:raise ValueError('Frame outside scene')
-    d=scene['stage'];c=d['camera'];l=d['light'];ratio=frame/scene['fps']/d['duration']
+    return time_values(scene, frame/scene['fps'])
+
+def time_values(scene, seconds):
+    """Evaluate the existing stage at an arbitrary time; frame API stays unchanged."""
+    validate(scene)
+    if not _num(seconds,0,scene['frames']/scene['fps']):raise ValueError('Time outside scene')
+    d=scene['stage'];c=d['camera'];l=d['light'];ratio=seconds/d['duration']
     rad=math.radians;y=rad(c['yaw']+c['orbit']*ratio);p=rad(c['pitch']);az=rad(l['azimuth']);el=rad(l['elevation'])
     target=[c['tx'],c['ty'],c['tz']]
     eye=[target[0]+c['distance']*math.sin(y)*math.cos(p),target[1]+c['distance']*math.sin(p),target[2]+c['distance']*math.cos(y)*math.cos(p)]
