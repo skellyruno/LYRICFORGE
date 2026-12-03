@@ -2,7 +2,7 @@
 from pathlib import Path
 import re,time,os,tempfile,uuid,shutil,json,base64,subprocess
 from fastapi import APIRouter,HTTPException,UploadFile,File,Form
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse,Response
 from pydantic import BaseModel,Field
 import studio_sequence as seq
 import studio_tracked_graphic as tracked
@@ -17,6 +17,7 @@ from studio_timeline_api import FORMATS
 import studio_scene_kit as scene_kit
 import studio_scene_assets as cinematic_assets
 import studio_stage_scene as stage_scene
+import studio_cinematic_board as board
 SEQUENCE_FORMATS={**FORMATS,'2160p':(3840,2160)}
 
 class Mutation(BaseModel):
@@ -37,6 +38,11 @@ class Request(BaseModel):
     deep_review:bool=False
     encoder:str=Field(default='auto',pattern=r'^(auto|cpu|gpu)$')
     format:str=Field(default='720p',pattern=r'^(720p|1080p|2160p|portrait|square)$')
+
+class ProductionBoardRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    board_revision:int=Field(ge=0,strict=True)
+    command:dict
 
 class ProductionPlanRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
@@ -107,7 +113,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         return root,data,assets,seq.Store(root,assets)
     def respond(fn):
         try:return fn()
-        except seq.Conflict as exc:raise HTTPException(409,str(exc)) from exc
+        except (seq.Conflict,board.Conflict) as exc:raise HTTPException(409,str(exc)) from exc
         except (ValueError,OSError,RuntimeError,KeyError,TypeError,IndexError) as exc:raise HTTPException(422,str(exc)[:300]) from exc
     @router.get('')
     def get(pid:str):
@@ -137,6 +143,54 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             store.snapshot(body.revision)
             return {**result,'revision':body.revision}
         return respond(f)
+    @router.get('/production-board')
+    def production_board(pid:str):
+        def f():
+            root,_,a,store=context(pid);v=store.get();state=store.snapshot(v['revision'])
+            saved=board.Store(root).get()
+            return {'board':saved,'review':board.review(saved,state,a),'sequence_revision':v['revision']}
+        return respond(f)
+
+    @router.post('/production-board')
+    def production_board_edit(pid:str,body:ProductionBoardRequest):
+        def f():
+            root,_,a,store=context(pid);state=store.snapshot(body.revision);bs=board.Store(root)
+            if body.command.get('op')=='place':
+                with board.LOCK:
+                    saved=bs.snapshot(body.board_revision)
+                    action=board.prepare(saved,state,a,body.command['shots'])
+                    return {'board':saved,'sequence':store.mutate(body.revision,action),'review':board.review(saved,state,a)}
+            if body.command.get('op')=='archive':saved=bs.archive(body.board_revision,guard=lambda:store.snapshot(body.revision))
+            else:saved=bs.edit(body.board_revision,body.command,state,a,guard=lambda:store.snapshot(body.revision))
+            return {'board':saved,'review':board.review(saved,state,a),'sequence_revision':body.revision}
+        return respond(f)
+
+    @router.get('/production-board/archive/{revision}')
+    def production_archive(pid:str,revision:int):
+        def f():
+            root,_,_,_=context(pid)
+            if not 0<=revision<=2147483647:raise ValueError('Invalid archive revision')
+            path=root/f'production-board-archive-{revision}.json'
+            if path.is_symlink() or not path.is_file() or path.stat().st_size>board.LIMIT:raise ValueError('Archive unavailable')
+            return FileResponse(path,media_type='application/json',filename=path.name)
+        return respond(f)
+
+    @router.get('/production-board/reference/{reference_id}')
+    def production_reference(pid:str,reference_id:str):
+        def f():
+            root,_,a,_=context(pid);saved=board.Store(root).get()
+            ref=next((r for r in saved['references'] if r['id']==reference_id),None)
+            if ref is None:raise ValueError('Unknown reference')
+            if board.asset_version(a,ref['asset'],ref['offset'],1)!=ref['version']:raise ValueError('Reference media changed')
+            path=Path(a[ref['asset']]['path']).resolve()
+            try:
+                png=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-ss',f"{ref['offset']/30:.9f}",'-i',str(path),'-frames:v','1','-an','-vf','scale=384:216:force_original_aspect_ratio=decrease','-threads','1','-f','image2pipe','-vcodec','png','-'],timeout=15)
+            except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:raise ValueError('Cannot decode reference frame') from exc
+            if not png.startswith(b'\x89PNG\r\n\x1a\n') or len(png)>1000000:raise ValueError('Invalid reference picture')
+            if board.asset_version(a,ref['asset'],ref['offset'],1)!=ref['version']:raise ValueError('Reference media changed during decode')
+            return Response(png,media_type='image/png',headers={'Cache-Control':'no-store'})
+        return respond(f)
+
     @router.post('/production-plan')
     def production_plan(pid:str,body:ProductionPlanRequest):
         def f():
