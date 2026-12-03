@@ -140,6 +140,11 @@ def mutate(board,command,state,assets,scanner=assess):
         if len(s['takes'])>=8:raise ValueError('Maximum eight takes per shot')
         if any(t['asset']==key and t['offset']==off for t in s['takes']):raise ValueError('Take already registered')
         v=asset_version(assets,key,off,n)
+        if 'expected_version' in command:
+            if command['expected_version']!=v:raise ValueError('Scout media changed; review it again')
+            from studio_cinematic_scout import ranges
+            path=str(Path(assets[key]['path']).resolve())
+            if any(off<hi and off+n>lo for lo,hi in ranges(b,state,s['id'],assets).get(path,[])):raise ValueError('Scout range conflicts with a used take or picture edit')
         if assets[key].get('scene_direction'):raise ValueError('Place music-directed scene takes using the Scene Stage timing guard')
         q=scanner(assets,key,off,n)
         if q is not None and (type(q) not in (int,float) or not math.isfinite(q) or not 0<=q<=1):raise ValueError('Invalid measured quality')

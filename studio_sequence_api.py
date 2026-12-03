@@ -42,6 +42,17 @@ class Request(BaseModel):
     encoder:str=Field(default='auto',pattern=r'^(auto|cpu|gpu)$')
     format:str=Field(default='720p',pattern=r'^(720p|1080p|2160p|portrait|square)$')
 
+class ScoutRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    board_revision:int=Field(ge=0,strict=True)
+    shot:int=Field(ge=1,le=1000,strict=True)
+    query:str=Field(default='',max_length=160)
+
+class ScoutFrameRequest(ScoutRequest):
+    asset:str=Field(min_length=1,max_length=64)
+    offset:int=Field(ge=0,le=2592000,strict=True)
+    version:str=Field(pattern=r'^[a-f0-9]{64}$')
+
 class BlenderTakeRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
     board_revision:int=Field(ge=0,strict=True)
@@ -232,6 +243,54 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             result=export(state,a,width=w,height=h,name=str(data.get('title') or 'Skell Motion'))
             store.snapshot(body.revision)
             return {**result,'revision':body.revision}
+        return respond(f)
+
+    @router.post('/footage-scout')
+    def footage_scout(pid:str,body:ScoutRequest):
+        def f():
+            from studio_cinematic_scout import scout
+            root,data,a,store=context(pid);state=store.snapshot(body.revision)
+            bs=board.Store(root);saved=bs.snapshot(body.board_revision)
+            shot=board.shot_by_id(saved,body.shot)
+            if not 24<=shot['end']-shot['start']<=180 or len(shot['takes'])>=8:raise ValueError('Choose a 0.8–6 second shot with an available take slot')
+            issues=board.review(saved,state,a)['issues']
+            if issues:raise ValueError('; '.join(issues))
+            job=register_job(pid,'cinematic_scene',sanitize_settings(data.get('settings') or {}))
+            def worker():
+                started=time.monotonic()
+                try:
+                    def report(n):
+                        with job_lock:jobs[job].update(stage='footage_scout',progress=min(99,n))
+                    result=scout(root,saved,state,a,body.shot,body.query,cancel=lambda:check_cancel(job),progress=report)
+                    check_cancel(job)
+                    _,_,current,latest=context(pid)
+                    current_state=latest.snapshot(body.revision);current_board=bs.snapshot(body.board_revision)
+                    issues=board.review(current_board,current_state,current)['issues']
+                    if issues:raise ValueError('; '.join(issues))
+                    for c in result['candidates']:
+                        if board.asset_version(current,c['asset'],c['offset'],c['length'])!=c['version']:raise ValueError('Scout media changed; run another review')
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={**result,'revision':body.revision,'board_revision':body.board_revision})
+                except Exception as exc:fail_job(job,exc,started)
+            try:executor.submit(worker)
+            except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start footage scout') from exc
+            return {'job_id':job}
+        return respond(f)
+
+    @router.post('/footage-scout/frame')
+    def footage_scout_frame(pid:str,body:ScoutFrameRequest):
+        def f():
+            _,_,a,store=context(pid);state=store.snapshot(body.revision)
+            bs=board.Store(project_dir(pid));saved=bs.snapshot(body.board_revision)
+            shot=board.shot_by_id(saved,body.shot);n=shot['end']-shot['start']
+            if not 24<=n<=180 or board.asset_version(a,body.asset,body.offset,n)!=body.version:raise ValueError('Scout media changed; run another review')
+            path=Path(a[body.asset]['path']).resolve()
+            try:
+                png=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-ss',f"{(body.offset+n//2)/30:.9f}",'-i',str(path),'-frames:v','1','-an','-vf','scale=384:216:force_original_aspect_ratio=decrease','-threads','1','-f','image2pipe','-vcodec','png','-'],timeout=15)
+            except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:raise ValueError('Cannot decode scout frame') from exc
+            if not png.startswith(b'\x89PNG\r\n\x1a\n') or len(png)>1000000:raise ValueError('Invalid scout picture')
+            store.snapshot(body.revision);bs.snapshot(body.board_revision)
+            if board.asset_version(a,body.asset,body.offset,n)!=body.version:raise ValueError('Scout media changed during preview')
+            return {'image':'data:image/png;base64,'+base64.b64encode(png).decode('ascii')}
         return respond(f)
 
     @router.post('/blender-take')

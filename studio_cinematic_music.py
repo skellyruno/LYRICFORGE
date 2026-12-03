@@ -33,7 +33,7 @@ def features(samples):
     return out,flux
 
 
-def rhythm(flux):
+def fixed_rhythm(flux):
     if len(flux)<400 or np.max(flux)<.001:return {'bpm':None,'confidence':0.,'beats':[]}
     # Periodicity over an explicit 60–180 BPM interval. Do not invent a grid for noise.
     centered=np.maximum(flux-np.median(flux),0)
@@ -68,6 +68,50 @@ def rhythm(flux):
             f=round(j*.3)
             if not beats or f-beats[-1]>=lag*.15:beats.append(f)
     return {'bpm':round(6000/lag,2),'confidence':round(confidence,3),'beats':sorted(set(beats))}
+
+
+def rhythm(flux):
+    """Keep the stable global grid unless strong onsets prove changing tempo.
+
+    Dense subdivisions, weak/irregular onsets and ambiguous octave changes
+    fall back to the original estimator rather than inventing a variable grid.
+    """
+    fixed=fixed_rhythm(flux)
+    if len(flux)<1600:return fixed
+    centered=np.maximum(flux-np.median(flux),0)
+    threshold=max(.001,float(np.percentile(centered,99))*.18)
+    peaks=[]
+    for j in np.flatnonzero((centered[1:-1]>=centered[:-2]) & (centered[1:-1]>centered[2:]) & (centered[1:-1]>=threshold))+1:
+        j=int(j)
+        if peaks and j-peaks[-1]<20:
+            if centered[j]>centered[peaks[-1]]:peaks[-1]=j
+        else:peaks.append(j)
+    if len(peaks)<24:return fixed
+    p=np.asarray(peaks);d=np.diff(p);regular=(d>=33)&(d<=101)
+    if regular.mean()<.88:return fixed
+    valid=d[regular];low,high=np.percentile(valid,[15,85])
+    if high/low<1.11 or high/low>1.85:return fixed
+    # Onsets must form long locally coherent runs, not random dense notes.
+    adjacent=regular[:-1]&regular[1:]
+    if not np.any(adjacent) or np.mean(np.abs(np.diff(d)[adjacent])/np.maximum(d[:-1][adjacent],1)<.13)<.86:return fixed
+    evidence=[];checked=0
+    for begin in range(0,len(flux),400):
+        end=min(len(flux),begin+600);rows=d[(p[:-1]>=begin)&(p[1:]<end)&regular]
+        if len(rows)<5:continue
+        # A crossing window may straddle a genuine tempo change; do not force it.
+        med=float(np.median(rows));iqr=float(np.percentile(rows,75)-np.percentile(rows,25))
+        if iqr/med>.18:continue
+        checked+=1;local=fixed_rhythm(flux[begin:end]);bpm=6000/med
+        if local['bpm'] is not None and local['confidence']>=.32 and abs(local['bpm']-bpm)/bpm<=.08:
+            evidence.append({'start':round(begin*.3),'end':round(end*.3),'bpm':round(bpm,2),'confidence':local['confidence']})
+    if checked<3 or len(evidence)<3 or len(evidence)/checked<.72:return fixed
+    tempos=[r['bpm'] for r in evidence]
+    if max(tempos)/min(tempos)<1.11:return fixed
+    # Only keep observed onset peaks with a locally plausible adjacent beat;
+    # no invented tail beats or interpolation across a silence gap.
+    keep=np.r_[regular,False]|np.r_[False,regular]
+    beats=sorted({round(int(j)*.3) for j in p[keep]})
+    return {'bpm':round(float(6000/np.median(valid)),2),'confidence':round(float(np.mean([r['confidence'] for r in evidence])),3),'beats':beats,'tempo_mode':'adaptive','tempo_segments':evidence}
 
 
 def plan(samples,style='narrative',lyrics=()):

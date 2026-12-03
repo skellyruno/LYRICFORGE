@@ -667,6 +667,13 @@
 <div id="seqBoardShotsPane" hidden>
 <div class="board-block"><label>Storyboard shot<select id="seqBoardShot"></select></label><div id="seqBoardAssignments"></div><button id="seqBoardAssign" type="button" class="ghost-btn">Save shot references</button>
 <p class="clip-fine">Use the picture asset and source time above to register an alternate take.</p><button id="seqBoardTakeAdd" type="button" class="ghost-btn">Measure alternate take</button><div id="seqBoardTakes"></div>
+<details id="seqScoutPanel" class="board-generation"><summary>Intelligent footage scout</summary>
+<p class="clip-fine">Search owner-tagged footage for the selected shot. Reuse cached picture evidence, avoid previously used ranges, and review real frames before adding a take.</p>
+<label>Search tags (optional)<input id="seqScoutQuery" maxlength="160" placeholder="e.g. performance night"/></label>
+<div class="preset-bar"><button id="seqScoutRun" type="button" class="primary-btn" disabled>Find alternate footage</button></div>
+<p id="seqScoutStatus" role="status" aria-live="polite" class="clip-fine"></p><div id="seqScoutResults"></div>
+<img id="seqScoutImage" alt="Decoded candidate midpoint frame" hidden/>
+</details>
 <details class="board-generation"><summary>Blender take generator</summary><p class="clip-fine">Render the selected shot from a trusted installed Blender scene. The storyboard framing chooses its named camera. Reference assignments remain production metadata.</p>
 <div class="board-fields"><label>Installed scene<select id="seqBlenderTemplate"></select></label><label>Render quality<select id="seqBlenderFormat"><option value="preview">Workbench preview · 360p</option><option value="720p">Cycles CPU · 720p (slow)</option></select></label></div>
 <label>Camera variant<select id="seqBlenderVariant"><option value="1">Primary angle</option><option value="2">Alternate angle 2</option><option value="3">Alternate angle 3</option></select></label><button id="seqBlenderGenerate" type="button" class="primary-btn" disabled>Render alternate take</button><p id="seqBlenderStatus" class="clip-fine" role="status" aria-live="polite"></p>

@@ -918,7 +918,7 @@ const cinematicLab=window.createSkellCinematicLab?.(cinematicHost);
 const cinematicStage=window.attachSkellStage?.(cinematicHost);
 const seqFrame=id=>Math.round(Number($(id).value)*30);
 const seqSecs=n=>(n/30).toFixed(2);
-function seqClear(){scenePanelController?.reset();seqTrackInvalidate();++seqEpoch;seqState=null;seqAssets=[];seqEditId=null;seqBlenderTemplates=[];seqBlenderClear();seqNleClear();seqStemReset();$('seqCaptionStyle').value='off';$('seqCaptionWords').value='';seqCaptionSync();seqBoard=null;seqBoardTab('refs');$('seqBoardBody').hidden=true;$('seqBoardImage').hidden=true;$('seqBoardImage').removeAttribute('src');$('seqBoardStatus').textContent='Load the production board.';$('seqPlanLyrics').value='';$('seqFxKeys').value='';cinematicLab?.reset();cinematicStage?.reset();$('seqCueResult').replaceChildren();for(const id of ['seqTracks','seqSuggestions','seqOutput','seqRipplePreview'])$(id).replaceChildren();$('seqStatus').textContent='Load the saved sequence.';seqDraw();}
+function seqClear(){scenePanelController?.reset();seqTrackInvalidate();++seqEpoch;seqState=null;seqAssets=[];seqEditId=null;seqScoutClear();$('seqScoutQuery').value='';seqBlenderTemplates=[];seqBlenderClear();seqNleClear();seqStemReset();$('seqCaptionStyle').value='off';$('seqCaptionWords').value='';seqCaptionSync();seqBoard=null;seqBoardTab('refs');$('seqBoardBody').hidden=true;$('seqBoardImage').hidden=true;$('seqBoardImage').removeAttribute('src');$('seqBoardStatus').textContent='Load the production board.';$('seqPlanLyrics').value='';$('seqFxKeys').value='';cinematicLab?.reset();cinematicStage?.reset();$('seqCueResult').replaceChildren();for(const id of ['seqTracks','seqSuggestions','seqOutput','seqRipplePreview'])$(id).replaceChildren();$('seqStatus').textContent='Load the saved sequence.';seqDraw();}
 function seqEditorialModeChange(){$('seqEditorialGhost').classList.toggle('hidden',$('seqEditorialMode').value!=='ghost');}
 function seqAssetChoices(){const kind=$('seqKind').value,old=$('seqAsset').value;const choices=['tracked','editorial','title'].includes(kind)?[]:kind==='sfx'?['pop','whoosh','riser','impact']:seqAssets.filter(a=>a.id!=='source'&&(kind==='visual'?a.has_video:a.has_audio)).map(a=>a.id);$('seqAsset').replaceChildren(...choices.map(k=>{const a=seqAssets.find(x=>x.id===k);return new Option(a?.rendered_scene?`Scene shot · ${(a.approved_range[1]/30).toFixed(2)}s · ${k.slice(-8)}`:a?.credit?`${a.credit.title} · ${a.approved_range[0]/30}–${a.approved_range[1]/30}s`:k,k)}));if(choices.includes(old))$('seqAsset').value=old;$('seqOffset').disabled=false;$('seqFade').disabled=kind==='sfx';$('seqFadeOut').disabled=kind==='sfx';$('seqGain').disabled=kind==='visual'||kind==='title';$('seqDuck').disabled=kind!=='music';$('seqTracking').classList.toggle('hidden',kind!=='tracked');$('seqEditorial').classList.toggle('hidden',kind!=='editorial');seqEditorialModeChange();$('seqAsset').disabled=['tracked','editorial','title'].includes(kind);$('seqCinematicCamera').classList.toggle('hidden',kind!=='visual');$('seqCinematicTitle').classList.toggle('hidden',kind!=='title');if(kind==='title')$('seqOffset').disabled=true;if(kind==='tracked'||kind==='editorial'){for(const id of ['seqOffset','seqFade','seqFadeOut','seqGain'])$(id).disabled=true;}else seqTrackInvalidate();if(kind!=='tracked')seqTrackInvalidate();}
 function seqStopEdit(){seqTrackInvalidate();seqEditId=null;$('seqCamKeys').value='';$('seqFxKeys').value='';$('seqTitleText').value='';$('seqPut').textContent='Add layer';$('seqCancelEdit').classList.add('hidden');}
@@ -1034,7 +1034,7 @@ async function seqPlanReview(){
  if(!seqState||seqBusy||studio.busy)return;const id=studio.id,epoch=seqEpoch,revision=seqState.revision,music_layer=$('seqCueTrack').value,style=$('seqPlanStyle').value,finish=$('seqPlanFinish').checked,lrc=$('seqPlanLyrics').value,root=$('seqPlanResult');if(!music_layer)return;
  seqPlanClear();seqBusy=true;seqDraw();root.textContent='Analyzing soundtrack and proposing shots…';
  try{const data=await post('/api/projects/'+id+'/sequence/production-plan',{revision,music_layer,style,finish,lrc});if(id!==studio.id||epoch!==seqEpoch||revision!==seqState?.revision)return;
- seqProductionPlan={id,epoch,data,lrc};const summary=document.createElement('strong');summary.textContent=(data.rhythm.bpm?data.rhythm.bpm+' BPM estimate':'Tempo uncertain')+' · '+data.sections.length+' sections · '+data.shots.length+' proposed shots · '+(data.action?.actions.length||0)+' available cutaways';root.replaceChildren(summary);
+ seqProductionPlan={id,epoch,data,lrc};const summary=document.createElement('strong');summary.textContent=(data.rhythm.bpm?data.rhythm.bpm+' BPM estimate'+(data.rhythm.tempo_mode==='adaptive'?' · adaptive tempo':''):'Tempo uncertain')+' · '+data.sections.length+' sections · '+data.shots.length+' proposed shots · '+(data.action?.actions.length||0)+' available cutaways';root.replaceChildren(summary);
  if(data.lyric_timing){const note=document.createElement('div');note.textContent=data.lyrics.length+' imported lyric lines · '+data.lyric_timing;root.append(note);}
  for(const s of data.shots.slice(0,24)){const line=document.createElement('div');line.className='production-shot';line.textContent=seqSecs(s.start+data.timeline_start)+'–'+seqSecs(s.end+data.timeline_start)+'s · '+s.framing+' · '+s.motion+(s.review_lyric_split?' · Review lyric split':'');root.append(line);}
  if(data.shots.length>24){const more=document.createElement('div');more.textContent='Export JSON for all shots and effect curves.';root.append(more);}
@@ -1086,7 +1086,7 @@ async function seqStemReview(){
  const id=studio.id,epoch=seqEpoch,revision=seqState.revision,config=seqStemRead(),root=$('seqStemResult');
  seqStemInvalidate();seqBusy=true;seqDraw();root.textContent='Analyzing mix and stem energy…';
  try{const data=await post('/api/projects/'+id+'/sequence/stem-plan',{revision,...config});if(id!==studio.id||epoch!==seqEpoch||seqState?.revision!==revision)return;
- seqStemPlan={id,epoch,revision,config:JSON.stringify(config),data};const heading=document.createElement('strong');heading.textContent=data.rhythm.bpm+' BPM estimate · '+data.shots.length+' synchronized shots';root.replaceChildren(heading);
+ seqStemPlan={id,epoch,revision,config:JSON.stringify(config),data};const heading=document.createElement('strong');heading.textContent=data.rhythm.bpm+' BPM estimate'+(data.rhythm.tempo_mode==='adaptive'?' · adaptive tempo':'')+' · '+data.shots.length+' synchronized shots';root.replaceChildren(heading);
  for(const s of data.shots.slice(0,16)){const row=document.createElement('div');row.className='production-shot';row.textContent=seqSecs(data.timeline_start+s.start)+'–'+seqSecs(data.timeline_start+s.end)+'s · '+s.camera+' ← '+s.stem+' · source '+seqSecs(s.source_start)+'s';root.append(row);}
  if(data.shots.length>16){const more=document.createElement('div');more.textContent='Plus '+(data.shots.length-16)+' further shots.';root.append(more);}
  }catch(e){if(id===studio.id&&epoch===seqEpoch)root.textContent=e.message||String(e);}finally{seqBusy=false;if(id===studio.id&&epoch===seqEpoch)seqDraw();}
@@ -1137,6 +1137,37 @@ async function seqBlenderGenerate(){
  }else{seqDraw();root.textContent=error;}
 }
 on('seqBlenderTemplate','change',()=>seqBoardSync());on('seqBlenderGenerate','click',seqBlenderGenerate);
+let seqScoutPlan=null;
+function seqScoutClear(){seqScoutPlan=null;$('seqScoutResults').replaceChildren();$('seqScoutStatus').textContent='';$('seqScoutImage').hidden=true;$('seqScoutImage').removeAttribute('src');}
+function seqScoutCurrent(){return !!seqScoutPlan&&seqBoardCurrent()&&seqScoutPlan.id===studio.id&&seqScoutPlan.epoch===seqEpoch&&seqScoutPlan.revision===seqState?.revision&&seqScoutPlan.boardRevision===seqBoard.data.board.revision&&seqScoutPlan.shot===seqBoardShot()?.id&&seqScoutPlan.query===$('seqScoutQuery').value.trim();}
+function seqScoutSync(current,shot){
+ if(seqScoutPlan&&!seqScoutCurrent())seqScoutClear();
+ const ok=current&&shot&&shot.end-shot.start>=24&&shot.end-shot.start<=180&&shot.takes.length<8&&!seqBoard?.data.review.issues.length;
+ $('seqScoutQuery').disabled=!current;$('seqScoutRun').disabled=!ok;
+ $('seqScoutResults').querySelectorAll('button').forEach(b=>b.disabled=!ok||!seqScoutCurrent());
+}
+async function seqScoutRun(){
+ if(!seqBoardCurrent()||seqBusy||studio.busy||$('seqScoutRun').disabled)return;
+ const id=studio.id,epoch=seqEpoch,revision=seqState.revision,boardRevision=seqBoard.data.board.revision,shot=seqBoardShot().id,query=$('seqScoutQuery').value.trim(),root=$('seqScoutStatus');
+ seqScoutClear();seqBusy=true;studio.busy=true;seqDraw();root.textContent='Scouting reviewed source ranges…';
+ try{
+ const r=await post('/api/projects/'+id+'/sequence/footage-scout',{revision,board_revision:boardRevision,shot,query});
+ const job=await runJob(r.job_id,j=>{if(id===studio.id&&epoch===seqEpoch)showStatus(root,j);});
+ if(id!==studio.id||epoch!==seqEpoch||revision!==seqState?.revision||boardRevision!==seqBoard?.data.board.revision)return;
+ const out=job.outputs;seqScoutPlan={id,epoch,revision,boardRevision,shot,query,out};root.textContent=out.candidates.length+' candidates · '+out.regions+' regions · '+out.cache_hits+' cache hits · '+out.failed+' decode failures';
+ const list=$('seqScoutResults');
+ for(const candidate of out.candidates){const row=document.createElement('div');row.className='scout-candidate';const info=document.createElement('span');info.textContent=candidate.asset+' · '+seqSecs(candidate.offset)+'s · quality '+candidate.quality.toFixed(2)+(candidate.reference_source?' · reference source':'');const view=document.createElement('button');view.type='button';view.className='ghost-btn';view.textContent='View frame';view.onclick=()=>seqScoutPreview(candidate);const add=document.createElement('button');add.type='button';add.className='ghost-btn';add.textContent='Register take';add.onclick=()=>{if(seqScoutCurrent()&&!seqBusy)seqBoardRequest({op:'take',shot,asset:candidate.asset,offset:candidate.offset,expected_version:candidate.version});};row.append(info,view,add);list.append(row);}
+ if(!out.candidates.length){const empty=document.createElement('p');empty.textContent='No qualifying unused window in the sampled regions. Try different tags or add footage.';list.append(empty);}
+ }catch(e){if(id===studio.id&&epoch===seqEpoch)root.textContent=e.message||String(e);}finally{seqBusy=false;studio.busy=false;if(id===studio.id&&epoch===seqEpoch)seqDraw();}
+}
+async function seqScoutPreview(c){
+ if(!seqScoutCurrent()||seqBusy)return;
+ const plan=seqScoutPlan,root=$('seqScoutStatus');seqBusy=true;seqDraw();
+ try{const out=await post('/api/projects/'+plan.id+'/sequence/footage-scout/frame',{revision:plan.revision,board_revision:plan.boardRevision,shot:plan.shot,query:plan.query,asset:c.asset,offset:c.offset,version:c.version});
+ if(seqScoutPlan===plan&&seqScoutCurrent()){$('seqScoutImage').src=out.image;$('seqScoutImage').hidden=false;}
+ }catch(e){if(seqScoutPlan===plan)root.textContent=e.message||String(e);}finally{seqBusy=false;if(plan.id===studio.id&&plan.epoch===seqEpoch)seqDraw();}
+}
+on('seqScoutRun','click',seqScoutRun);on('seqScoutQuery','input',()=>{seqScoutClear();seqBoardSync();});
 let seqBoard=null;
 function seqBoardTab(tab){
  $('seqBoardRefsPane').hidden=tab!=='refs';$('seqBoardShotsPane').hidden=tab!=='shots';
@@ -1157,7 +1188,7 @@ function seqBoardSync(){
  for(const k of ['seqBoardAssign','seqBoardTakeAdd'])$(k).disabled=!current||!shot;
  $('seqBoardPlace').disabled=!current||!shot?.selected||!!seqBoard?.data.review.issues.length;
  $('seqBoardAssemble').disabled=!current||!seqBoard?.data.review.selected_count||!!seqBoard?.data.review.issues.length;
- seqBlenderSync(current,shot);
+ seqBlenderSync(current,shot);seqScoutSync(current,shot);
 }
 function seqBoardRender(){
  const {board,review}=seqBoard.data;
@@ -1171,7 +1202,7 @@ function seqBoardRender(){
  seqBoardRenderShot();
 }
 function seqBoardRenderShot(){
- const shot=seqBoardShot(),assign=$('seqBoardAssignments'),takes=$('seqBoardTakes');assign.replaceChildren();takes.replaceChildren();seqBlenderClear();
+ const shot=seqBoardShot(),assign=$('seqBoardAssignments'),takes=$('seqBoardTakes');assign.replaceChildren();takes.replaceChildren();seqBlenderClear();seqScoutClear();
  if(!shot){seqBoardSync();return;}
  for(const r of seqBoard.data.board.references){const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.value=r.id;box.checked=shot.references.includes(r.id);label.append(box,document.createTextNode(' '+r.name));assign.append(label);}
  for(const t of [...shot.takes].sort((a,b)=>(b.quality??-1)-(a.quality??-1)||a.id-b.id)){

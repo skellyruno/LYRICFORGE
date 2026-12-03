@@ -272,3 +272,9 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 #seqInterchangePanel .preset-bar{flex-wrap:wrap;gap:6px}
 #seqNleStatus:not(:empty){background:#101913;border:1px solid #34483a;border-radius:7px;padding:8px}
 #seqNleStatus .nle-warning{padding:5px 0;border-top:1px solid #2d4031;overflow-wrap:anywhere}
+
+#seqScoutPanel .scout-candidate{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;border-top:1px solid #2d4031;padding:7px 0;color:#d1e1d3;font-size:12px}
+#seqScoutPanel .scout-candidate span{overflow-wrap:anywhere;min-width:0}
+#seqScoutPanel .scout-candidate button{margin:0;font-size:11px;padding:5px 8px}
+#seqScoutPanel img{width:100%;max-width:384px;max-height:216px;object-fit:contain;margin:6px 0;border-radius:6px}
+@media(max-width:650px){#seqScoutPanel .scout-candidate{grid-template-columns:repeat(2,minmax(0,1fr))}#seqScoutPanel .scout-candidate span{grid-column:1/-1}}
