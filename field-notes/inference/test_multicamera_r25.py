@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 import wave
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -131,8 +132,67 @@ def test_multicamera_caption_workflow(tmp_path):
             audio=np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-i',str(dest),'-vn','-ac','1','-ar','16000','-f','f32le','-']),dtype='<f4')
             mix=beat+a+b
             assert len(audio)>=len(mix) and np.corrcoef(audio[:len(mix)],mix)[0,1]>.98
+            # The existing real stem-directed edit becomes original-media XML.
+            page.locator('#seqInterchangePanel > summary').click()
+            page.locator('#seqNleReview').click()
+            expect(page.locator('#seqNleStatus')).to_contain_text('3 editable clips')
+            expect(page.locator('#seqNleXml')).to_be_enabled()
+            expect(page.locator('#seqNleReport')).to_be_enabled()
+            page.locator('#seqInterchangePanel').screenshot(path=str(proof/'r26-interchange-compact.png'))
+            page.set_viewport_size({'width':1280,'height':900})
+            page.locator('#seqInterchangePanel').screenshot(path=str(proof/'r26-interchange-wide.png'))
+            result=page.request.post(endpoint+'/interchange',data={'revision':2,'format':'720p'})
+            assert result.ok,result.text()
+            handoff=result.json();xml=ET.fromstring(handoff['xml'])
+            assert xml.findtext('sequence/duration')=='240'
+            assert [c.findtext('name') for c in xml.findall('./sequence/media/video/track/clipitem')]==['camera-a','camera-b']
+            assert xml.findtext('./sequence/media/audio/track[2]/clipitem/name')=='mix'
+            assert [int(c.findtext('in')) for c in xml.findall('./sequence/media/video/track/clipitem')]==[0,after['base']['pieces'][0]['length']]
+            (proof/'r26-rough-cut.xml').write_text(handoff['xml'],encoding='utf-8')
+            (proof/'r26-conform-report.json').write_text(json.dumps(handoff['report'],indent=2),encoding='utf-8')
             page.locator('#seqUndo').click();expect(page.locator('#seqStatus')).to_contain_text('revision 3')
+            expect(page.locator('#seqNleXml')).to_be_disabled()
             assert page.request.get(endpoint).json()['state']==before
+            # Actual Blender runtime, no fake generated assets or provider mock.
+            exe=os.environ.get('SKELL_TEST_BLENDER')
+            if exe:
+                template_dir=tmp_path/'blender-templates';template_dir.mkdir()
+                template=template_dir/'performance.blend'
+                setup="import bpy; from mathutils import Vector; s=bpy.context.scene; s.frame_start=1; c=s.camera; c.name='SKELL_WIDE'; c.location=(5,-7,4); c.rotation_euler=(Vector((0,0,0))-c.location).to_track_quat('-Z','Y').to_euler(); ob=bpy.data.objects['Cube']; ob.rotation_euler.z=0; ob.keyframe_insert(data_path='rotation_euler',frame=1); ob.rotation_euler.z=1.5; ob.keyframe_insert(data_path='rotation_euler',frame=24); bpy.ops.wm.save_as_mainfile(filepath="+repr(str(template))+")"
+                subprocess.run([exe,'--background','--factory-startup','-t','2','--python-exit-code','1','--python-expr',setup],check=True,timeout=90,stdout=subprocess.DEVNULL)
+                old_env={k:os.environ.get(k) for k in ('SKELL_BLENDER','SKELL_BLENDER_TEMPLATES')}
+                os.environ.update(SKELL_BLENDER=exe,SKELL_BLENDER_TEMPLATES=str(template_dir))
+                try:
+                    plan={'op':'save_plan','layer':'score','style':'performance','shots':[{'start':0,'end':24,'framing':'wide','motion':'flow'},{'start':24,'end':240,'framing':'wide','motion':'flow'}]}
+                    for rev,command in enumerate([plan,{'op':'reference','id':'lead','name':'Lead reference','kind':'character','asset':'camera-a','frame':0},{'op':'assign','shot':1,'references':['lead']}]):
+                        r=page.request.post(endpoint+'/production-board',data={'revision':3,'board_revision':rev,'command':command})
+                        assert r.ok,r.text()
+                    page.locator('#seqRefresh').click();expect(page.locator('#seqStatus')).to_contain_text('revision 3')
+                    page.locator('#seqBoardPanel > summary').click();page.locator('#seqBoardLoad').click()
+                    expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision 3')
+                    page.locator('#seqBoardShotsTab').click()
+                    page.locator('.board-generation > summary').click()
+                    page.locator('#seqBlenderTemplate').select_option('performance')
+                    expect(page.locator('#seqBlenderGenerate')).to_be_enabled()
+                    page.locator('#seqBlenderGenerate').click()
+                    expect(page.locator('#seqBlenderStatus')).to_contain_text('Take registered',timeout=180000)
+                    saved=page.request.get(endpoint+'/production-board').json()
+                    take=saved['board']['shots'][0]['takes'][0]
+                    assert saved['board']['revision']==4 and take['asset'].startswith('blender-')
+                    assert page.request.get(endpoint).json()['revision']==3
+                    movie=page.request.get(endpoint+'/blender-media/'+take['asset'])
+                    assert movie.ok
+                    dest=proof/'r26-blender-board-take.mp4';dest.write_bytes(movie.body())
+                    meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dest)]))
+                    assert len(meta['streams'])==1 and int(meta['streams'][0]['nb_frames'])==24
+                    page.wait_for_function("document.querySelector('#seqBlenderVideo').videoWidth>0")
+                    page.locator('.board-generation').screenshot(path=str(proof/'r26-blender-provider-wide.png'))
+                    page.set_viewport_size({'width':860,'height':720})
+                    page.locator('.board-generation').screenshot(path=str(proof/'r26-blender-provider-compact.png'))
+                finally:
+                    for key,value in old_env.items():
+                        if value is None:os.environ.pop(key,None)
+                        else:os.environ[key]=value
             browser.close()
     finally:
         server.should_exit=True;thread.join(timeout=10)

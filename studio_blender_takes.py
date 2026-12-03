@@ -1,0 +1,168 @@
+"""Operator-configured Blender scene takes. No arbitrary paths/scripts from clients.
+Templates must be trusted, self-contained .blend files installed by the operator.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+from functools import lru_cache
+
+ID=re.compile(r'blender-[a-f0-9]{16}')
+TEMPLATE=re.compile(r'[a-z0-9][a-z0-9_-]{0,39}')
+FORMATS={'preview':(640,360),'720p':(1280,720)}
+MAX_BYTES=200*1024*1024
+MAX_TAKES=24
+LOCK=threading.RLock()
+# Only fixed script and trusted template enter Blender. No client Python or drivers.
+SCRIPT='''import bpy,sys
+from pathlib import Path
+args=sys.argv[sys.argv.index('--')+1:]
+folder,framing,n,w,h,seed,variant=args
+scene=bpy.context.scene
+camera_name='SKELL_'+framing.upper()+('' if int(variant)==1 else '_'+variant)
+camera=bpy.data.objects.get(camera_name)
+if camera is None or camera.type!='CAMERA':
+    raise RuntimeError('Template needs camera '+camera_name)
+scene.camera=camera
+if int(w)<=640:
+    scene.render.engine='BLENDER_WORKBENCH'
+    scene.display.shading.light='STUDIO'
+    scene.display.shading.color_type='MATERIAL'
+    scene.display.shading.show_shadows=True
+    scene.display.render_aa='5'
+else:
+    scene.render.engine='CYCLES'
+    scene.cycles.device='CPU'
+    scene.cycles.samples=min(8,max(1,scene.cycles.samples))
+    scene.cycles.seed=int(seed)
+scene.render.fps=30
+scene.render.fps_base=1
+scene.render.resolution_x=int(w)
+scene.render.resolution_y=int(h)
+scene.render.resolution_percentage=100
+scene.render.image_settings.file_format='PNG'
+scene.render.image_settings.color_mode='RGB'
+scene.render.filepath=str(Path(folder)/'frame-')
+if not 0<=scene.frame_start<=9000 or scene.frame_start+int(n)>9999:
+    raise RuntimeError('Template start frame outside supported range')
+scene.frame_end=scene.frame_start+int(n)-1
+scene.render.use_file_extension=True
+scene.render.use_sequencer=False
+scene.render.use_compositing=False
+scene.render.use_border=False
+bpy.ops.render.render(animation=True)
+'''
+
+
+@lru_cache(maxsize=64)
+def _digest(path,size,mtime,ctime):
+    h=hashlib.sha256()
+    with open(path,'rb') as f:
+        for chunk in iter(lambda:f.read(1048576),b''):h.update(chunk)
+    return h.hexdigest()
+
+
+def digest(p):
+    p=Path(p);s=p.stat();return _digest(str(p.resolve()),s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+
+
+def configured():
+    exe=os.environ.get('SKELL_BLENDER','');root=os.environ.get('SKELL_BLENDER_TEMPLATES','')
+    if not exe or not root:return None,{}
+    binary=Path(exe);folder=Path(root)
+    if not binary.is_absolute() or not binary.is_file() or not folder.is_absolute() or not folder.is_dir() or folder.is_symlink():return None,{}
+    paths={p.stem:p.resolve() for p in sorted(folder.glob('*.blend'))[:64] if TEMPLATE.fullmatch(p.stem) and p.is_file() and not p.is_symlink() and p.stat().st_size<=MAX_BYTES}
+    return binary.resolve(),paths
+
+
+def catalog():return list(configured()[1])
+
+
+def run(args,cancel,timeout,progress=lambda:None):
+    with tempfile.TemporaryFile() as log:
+        p=subprocess.Popen([str(a) for a in args],stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0) if os.name=='nt' else 0)
+        try:
+            end=time.monotonic()+timeout
+            while p.poll() is None:
+                cancel();progress()
+                if time.monotonic()>end:raise TimeoutError('Blender take exceeded render time budget')
+                time.sleep(.1)
+            if p.returncode:
+                log.seek(0,2);log.seek(max(0,log.tell()-1600));raise RuntimeError(log.read().decode('utf-8','replace'))
+        finally:
+            if p.poll() is None:p.kill();p.wait()
+
+
+@lru_cache(maxsize=128)
+def _streams(path,size,mtime,ctime):
+    return json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',path],timeout=20))['streams']
+
+
+def check(path,n,w,h):
+    path=Path(path)
+    if path.is_symlink() or not path.is_file() or not 0<path.stat().st_size<=MAX_BYTES:raise ValueError('Invalid Blender take file')
+    stat=path.stat()
+    try:streams=_streams(str(path.resolve()),stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns);s=streams[0]
+    except (subprocess.SubprocessError,KeyError,IndexError,ValueError) as exc:raise ValueError('Cannot probe Blender take') from exc
+    if len(streams)!=1 or s.get('codec_type')!='video' or s.get('avg_frame_rate')!='30/1' or (s.get('width'),s.get('height'))!=(w,h) or int(s.get('nb_frames',0))!=n:raise ValueError('Blender take clock or dimensions mismatch')
+
+
+def render(template,framing,n,fmt,seed,target,*,variant=1,cancel=lambda:None,progress=lambda n:None):
+    exe,templates=configured()
+    if template not in templates or not exe:raise ValueError('Choose an installed trusted Blender template')
+    if framing not in ('wide','medium','close','detail') or type(n) is not int or not 24<=n<=180 or fmt not in FORMATS or type(seed) is not int or not 0<=seed<=999999 or type(variant) is not int or not 1<=variant<=3:raise ValueError('Invalid Blender shot settings')
+    src=templates[template];version=digest(src);w,h=FORMATS[fmt];target=Path(target).resolve()
+    with tempfile.TemporaryDirectory(prefix='blender-take-',dir=target.parent) as td:
+        root=Path(td);script=root/'render.py';script.write_text(SCRIPT,encoding='utf-8');frames=root/'frames';frames.mkdir()
+        def count():progress(min(90,round(90*len(list(frames.glob('frame-*.png')))/n)))
+        run([exe,'--background','--disable-autoexec','-t','2',src,'--python-exit-code','1','--python',script,'--',frames,framing,n,w,h,seed,variant],cancel,1800,count)
+        images=sorted(frames.glob('frame-*.png'))
+        if len(images)!=n or any(p.is_symlink() or p.stat().st_size==0 for p in images):raise ValueError('Blender did not render the complete shot')
+        if digest(src)!=version:raise ValueError('Blender template changed during render')
+        # Rename to exact zero-based clock, independent of the template start frame.
+        for i,p in enumerate(images):p.rename(root/f'image-{i:04d}.png')
+        output=root/'take.mp4'
+        run(['ffmpeg','-v','error','-nostdin','-y','-framerate','30','-start_number','0','-i',root/'image-%04d.png','-an','-c:v','libx264','-pix_fmt','yuv420p','-threads','2','-crf','18','-frames:v',n,'-video_track_timescale','30000',output],cancel,120)
+        check(output,n,w,h);cancel();os.replace(output,target);progress(100)
+    return {'template':template,'template_sha256':version,'framing':framing,'frames':n,'width':w,'height':h,'seed':seed,'variant':variant,'engine':'workbench' if fmt=='preview' else 'cycles-cpu'}
+
+
+def folder(project):
+    root=Path(project).resolve(strict=True);p=root/'sequence-blender'
+    if p.is_symlink() or (p.exists() and not p.is_dir()):raise ValueError('Invalid Blender take folder')
+    return p
+
+
+def publish(project,video,settings,shot,references):
+    n=settings['frames'];w=settings['width'];h=settings['height'];check(video,n,w,h)
+    with LOCK:
+        p=folder(project);p.mkdir(exist_ok=True)
+        if len([x for x in p.iterdir() if ID.fullmatch(x.name)])>=MAX_TAKES:raise ValueError('Blender take budget exceeded')
+        ident='blender-'+uuid.uuid4().hex[:16]
+        with tempfile.TemporaryDirectory(prefix='.publish-',dir=p) as td:
+            stage=Path(td)/ident;stage.mkdir();target=stage/'media.mp4';shutil.copyfile(video,target);check(target,n,w,h)
+            record={'schema':1,'id':ident,'settings':settings,'shot':shot,'references':list(references),'sha256':digest(target)}
+            (stage/'take.json').write_text(json.dumps(record,sort_keys=True,allow_nan=False),encoding='utf-8');os.rename(stage,p/ident)
+        return ident
+
+
+def assets(project):
+    p=folder(project);result={}
+    if not p.exists():return result
+    entries=sorted(x for x in p.iterdir() if ID.fullmatch(x.name))
+    if len(entries)>MAX_TAKES:raise ValueError('Blender take budget exceeded')
+    for e in entries:
+        meta=e/'take.json';v=e/'media.mp4'
+        if e.is_symlink() or not e.is_dir() or meta.is_symlink() or not meta.is_file() or meta.stat().st_size>65536 or v.is_symlink() or not v.is_file():raise ValueError('Invalid Blender take storage')
+        r=json.loads(meta.read_text(encoding='utf-8'));s=r['settings'];n=s['frames'];w=s['width'];h=s['height']
+        if r['schema']!=1 or r['id']!=e.name or not 24<=n<=180 or (w,h) not in FORMATS.values() or digest(v)!=r['sha256']:raise ValueError('Blender take changed or invalid')
+        check(v,n,w,h)
+        result[e.name]={'path':v,'duration':n/30,'has_video':True,'has_audio':False,'music':False,'keywords':['blender take',s['template']],'blender_take':{'settings':s,'shot':r['shot'],'references':r['references']}}
+    return result

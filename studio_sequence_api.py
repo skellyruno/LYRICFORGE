@@ -18,6 +18,7 @@ import studio_scene_kit as scene_kit
 import studio_scene_assets as cinematic_assets
 import studio_stage_scene as stage_scene
 import studio_cinematic_board as board
+import studio_blender_takes as blender
 SEQUENCE_FORMATS={**FORMATS,'2160p':(3840,2160)}
 
 class Mutation(BaseModel):
@@ -40,6 +41,15 @@ class Request(BaseModel):
     caption_words:list[dict]=Field(default_factory=list,max_length=10000)
     encoder:str=Field(default='auto',pattern=r'^(auto|cpu|gpu)$')
     format:str=Field(default='720p',pattern=r'^(720p|1080p|2160p|portrait|square)$')
+
+class BlenderTakeRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    board_revision:int=Field(ge=0,strict=True)
+    shot:int=Field(ge=1,le=1000,strict=True)
+    template:str=Field(pattern=r'^[a-z0-9][a-z0-9_-]{0,39}$')
+    format:str=Field(default='preview',pattern=r'^(preview|720p)$')
+    seed:int=Field(default=0,ge=0,le=999999,strict=True)
+    variant:int=Field(default=1,ge=1,le=3,strict=True)
 
 class ProductionBoardRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
@@ -107,6 +117,9 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         for key,value in cinematic_assets.assets(root).items():
             if key in assets:raise ValueError('Cinematic scene asset ID collision')
             assets[key]=value
+        for key,value in blender.assets(root).items():
+            if key in assets:raise ValueError('Blender take asset ID collision')
+            assets[key]=value
         assets.update({k:v for k,v in participant_artworks(root).items() if k not in assets})
         folder=root/'sequence-music'
         if folder.is_dir() and not folder.is_symlink():
@@ -126,7 +139,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     @router.get('')
     def get(pid:str):
         def f():
-            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
+            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'blender_templates':blender.catalog(),'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
         return respond(f)
     @router.post('/cinematic-tracks/compile')
     def cinematic_tracks_compile(pid:str,body:CinematicTrackRequest):
@@ -208,6 +221,67 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             seq.apply(state,result['action'],a)
             store.snapshot(body.revision)
             return {**result,'revision':body.revision}
+        return respond(f)
+
+    @router.post('/interchange')
+    def interchange(pid:str,body:Request):
+        def f():
+            from studio_cinematic_interchange import export
+            _,data,a,store=context(pid);state=store.snapshot(body.revision)
+            w,h=SEQUENCE_FORMATS[body.format]
+            result=export(state,a,width=w,height=h,name=str(data.get('title') or 'Skell Motion'))
+            store.snapshot(body.revision)
+            return {**result,'revision':body.revision}
+        return respond(f)
+
+    @router.post('/blender-take')
+    def blender_take(pid:str,body:BlenderTakeRequest):
+        def f():
+            root,data,a,store=context(pid);state=store.snapshot(body.revision)
+            bs=board.Store(root);saved=bs.snapshot(body.board_revision)
+            review=board.review(saved,state,a)
+            if review['issues']:raise ValueError('; '.join(review['issues']))
+            shot=board.shot_by_id(saved,body.shot);n=shot['end']-shot['start']
+            if not 24<=n<=180 or len(shot['takes'])>=8:raise ValueError('Choose a 0.8–6 second shot with an available take slot')
+            if body.template not in blender.catalog():raise ValueError('Install an operator-trusted Blender template first')
+            job=register_job(pid,'cinematic_scene',sanitize_settings(data.get('settings') or {}))
+            def worker():
+                started=time.monotonic()
+                try:
+                    def report(n):
+                        with job_lock:jobs[job].update(stage='scene_render',progress=min(94,n))
+                    with tempfile.TemporaryDirectory(prefix='.blender-job-',dir=root) as tmp:
+                        video=Path(tmp)/'take.mp4'
+                        settings=blender.render(body.template,shot['framing'],n,body.format,body.seed,video,variant=body.variant,cancel=lambda:check_cancel(job),progress=report)
+                        check_cancel(job)
+                        key=blender.publish(root,video,settings,shot['id'],shot['references'])
+                    attached=False;notice=''
+                    try:
+                        _,_,current,latest=context(pid)
+                        current_state=latest.snapshot(body.revision)
+                        current_board=bs.snapshot(body.board_revision)
+                        issues=board.review(current_board,current_state,current)['issues']
+                        if issues:raise ValueError('; '.join(issues))
+                        updated=bs.edit(body.board_revision,{'op':'take','shot':body.shot,'asset':key,'offset':0},current_state,current,guard=lambda:latest.snapshot(body.revision))
+                        attached=True
+                        measured=board.shot_by_id(updated,body.shot)['takes'][-1]['quality']
+                        notice='Take registered; review and select it explicitly.' if measured is not None else 'Take registered, but no qualifying picture-quality window was measured.'
+                    except (ValueError,OSError,RuntimeError,KeyError,subprocess.SubprocessError) as exc:
+                        notice='Rendered asset saved, not attached to shot: '+str(exc)[:160]
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'asset_id':key,'attached':attached,'notice':notice,'seconds':n/30,'video':f'/api/projects/{pid}/sequence/blender-media/{key}'})
+                except Exception as exc:fail_job(job,exc,started)
+            try:executor.submit(worker)
+            except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start Blender take') from exc
+            return {'job_id':job}
+        return respond(f)
+
+    @router.get('/blender-media/{asset_id}')
+    def blender_media(pid:str,asset_id:str):
+        def f():
+            root,_,_,_=context(pid)
+            asset=blender.assets(root).get(asset_id)
+            if asset is None:raise HTTPException(404,'Unknown Blender take')
+            return FileResponse(asset['path'],media_type='video/mp4')
         return respond(f)
 
     @router.post('/production-plan')
