@@ -117,6 +117,9 @@ def apply(state,action,assets):
     elif kind=='ripple':
         from studio_sequence_ripple import ripple
         s=ripple(s,action['instruction'],assets)
+    elif kind=='assemble-picture':
+        from studio_cinematic_assembly import assemble
+        s['base']=assemble(s['base'],s['layers'],s['transitions'],assets,action['edits'],max_pieces=tl.MAX_PIECES)
     elif kind=='base':
         # Avoid silent movement of separately timed layers. Visual-only replacement
         # can preserve the clock, but rebuilding a base is an explicit operation.

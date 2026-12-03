@@ -177,6 +177,19 @@ def prepare(board,state,assets,shots):
     return {'op':'batch','actions':actions}
 
 
+def assembly_action(board,state,assets,shots,max_pieces=96):
+    if not isinstance(shots,list) or not 1<=len(shots)<=max_pieces or any(type(i) is not int for i in shots) or len(set(shots))!=len(shots):raise ValueError('Choose distinct shots within the base piece budget')
+    r=review(board,state,assets)
+    if r['issues']:raise ValueError('; '.join(r['issues']))
+    if not board['soundtrack']:raise ValueError('Save a storyboard first')
+    edits=[]
+    for ident in sorted(shots):
+        s=shot_by_id(board,ident);t=next((t for t in s['takes'] if t['id']==s['selected']),None)
+        if t is None or t['quality'] is None:raise ValueError('Select a measured take first')
+        edits.append({'asset':t['asset'],'at':board['soundtrack']['at']+s['start'],'length':t['length'],'offset':t['offset']})
+    return {'op':'assemble-picture','edits':edits}
+
+
 class Store:
     def __init__(self,root):self.path=Path(root)/'production-board-v1.json'
     def get(self):

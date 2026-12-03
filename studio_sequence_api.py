@@ -155,10 +155,10 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     def production_board_edit(pid:str,body:ProductionBoardRequest):
         def f():
             root,_,a,store=context(pid);state=store.snapshot(body.revision);bs=board.Store(root)
-            if body.command.get('op')=='place':
+            if body.command.get('op') in ('place','assemble'):
                 with board.LOCK:
                     saved=bs.snapshot(body.board_revision)
-                    action=board.prepare(saved,state,a,body.command['shots'])
+                    action=board.assembly_action(saved,state,a,body.command['shots'],max_pieces=tl.MAX_PIECES) if body.command['op']=='assemble' else board.prepare(saved,state,a,body.command['shots'])
                     return {'board':saved,'sequence':store.mutate(body.revision,action),'review':board.review(saved,state,a)}
             if body.command.get('op')=='archive':saved=bs.archive(body.board_revision,guard=lambda:store.snapshot(body.revision))
             else:saved=bs.edit(body.board_revision,body.command,state,a,guard=lambda:store.snapshot(body.revision))

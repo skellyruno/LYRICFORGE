@@ -240,3 +240,18 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 .production-board button{justify-self:start;max-width:100%;white-space:normal}
 .production-board [hidden]{display:none!important}
 @media(max-width:650px){.production-board .board-fields{grid-template-columns:minmax(0,1fr)}}
+
+/* Keep each production task within a practical viewport, with the existing green theme. */
+.production-board{color-scheme:dark}
+.production-board .board-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.production-board .board-tabs button[aria-pressed="true"]{background:#304e36;border-color:#86c98a;color:#eef8ee}
+.production-board .board-media{padding:8px 0;border-bottom:1px solid #34483a}
+.production-board select{background:#101913;color:#e1eee3;border:1px solid #3b5140;border-radius:6px;padding:8px;min-height:32px}
+.production-board input[type=checkbox]{accent-color:var(--accent);vertical-align:middle}
+.production-board .board-block{margin:8px 0;padding:9px;gap:6px}
+.production-board .board-concept{padding:8px;border:1px solid #34483a;border-radius:7px;margin-top:8px}
+.production-board .board-concept summary{cursor:pointer;color:#d8e8db;font-size:12px;font-weight:600}
+.production-board .board-concept textarea{display:block;margin:6px 0;resize:vertical}
+.production-board img{max-height:144px;max-width:min(100%,256px);justify-self:start}
+.production-board .board-block .preset-bar{margin:0;gap:6px;flex-wrap:wrap}
+.production-board .board-block .clip-fine{margin:3px 0}

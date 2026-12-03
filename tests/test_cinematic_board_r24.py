@@ -37,6 +37,7 @@ def test_take_selection_and_placement(tmp_path):
     board=b.mutate(board,{'op':'select','shot':1,'take':2},s,a)
     result=b.prepare(board,s,a,[1]);assert result['actions'][0]['layer']=={'id':'board-shot-1','kind':'visual','asset':'clip','at':15,'length':90,'offset':60,'fade':0}
     assert s==original
+    assert b.assembly_action(board,s,a,[1])=={'op':'assemble-picture','edits':[{'asset':'clip','at':15,'length':90,'offset':60}]}
     s['transitions']=[{'at':60,'half':3}]
     with pytest.raises(ValueError,match='overlaps'):b.prepare(board,s,a,[1])
     s['transitions']=[];s['layers'][0]['offset']=31
