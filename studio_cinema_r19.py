@@ -77,7 +77,7 @@ def blend(frames):
     return np.rint(np.clip(encoded,0,1)*255).astype(np.uint8)
 
 
-def native_export(scene, output, backend, *, width=640, height=360, fps=60, samples=4, shutter=.5, timeout=600):
+def native_export(scene, output, backend, *, width=640, height=360, fps=60, samples=4, shutter=.5, timeout=600, values_at=None):
     """R18 editable stage, sampled at sub-frame times, fixed sampling only.
     Chunked raw frames streamed to encoder, strict clocks, no overwrite.
     """
@@ -110,7 +110,7 @@ def native_export(scene, output, backend, *, width=640, height=360, fps=60, samp
                 for start in range(0,count,chunk):
                     end=min(count,start+chunk)
                     times=[t for f in range(start,end) for t in shutter_times(f,fps,duration,samples,shutter)]
-                    payload=b''.join(struct.pack('=109f',*stage.time_values(scene,t)) for t in times)
+                    payload=b''.join(struct.pack('=109f',*(stage.time_values(scene,t) if values_at is None else values_at(t))) for t in times)
                     result=subprocess.run([str(backend),str(kit.ROOT/'stage.frag'),str(width),str(height),str(len(times)),'stage-v1'],input=payload,capture_output=True,timeout=remaining(),check=True)
                     if len(result.stdout)!=len(times)*size: raise RuntimeError('Native frame size mismatch')
                     frames=np.frombuffer(result.stdout,dtype=np.uint8).reshape(-1,height,width,3)

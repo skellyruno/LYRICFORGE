@@ -1,0 +1,132 @@
+{
+  "schema": 3,
+  "template": "stage",
+  "frames": 216,
+  "fps": 24,
+  "stage": {
+    "version": 1,
+    "duration": 9,
+    "camera": {
+      "yaw": -28,
+      "pitch": 18,
+      "distance": 9.4,
+      "fov": 41,
+      "orbit": 72,
+      "tx": 0,
+      "ty": 1.3,
+      "tz": 0
+    },
+    "light": {
+      "azimuth": 42,
+      "elevation": 48,
+      "power": 7.0,
+      "ambient": 0.65
+    },
+    "objects": [
+      {
+        "name": "Signal core",
+        "shape": "sphere",
+        "x": 0,
+        "y": 1.55,
+        "z": 0,
+        "size": 0.85,
+        "rotation": 0,
+        "spin": 0,
+        "color": "#36ff17",
+        "metal": 0.74,
+        "rough": 0.17
+      },
+      {
+        "name": "Obsidian plinth",
+        "shape": "box",
+        "x": 0,
+        "y": 0.36,
+        "z": 0,
+        "size": 0.66,
+        "rotation": 45,
+        "spin": 0,
+        "color": "#14181a",
+        "metal": 0.88,
+        "rough": 0.28
+      },
+      {
+        "name": "Left monolith",
+        "shape": "box",
+        "x": -1.7,
+        "y": 0.8,
+        "z": 0.2,
+        "size": 0.78,
+        "rotation": 35,
+        "spin": 105,
+        "color": "#353b3c",
+        "metal": 0.82,
+        "rough": 0.29
+      },
+      {
+        "name": "Right monolith",
+        "shape": "box",
+        "x": 1.7,
+        "y": 0.8,
+        "z": 0.2,
+        "size": 0.78,
+        "rotation": -35,
+        "spin": -105,
+        "color": "#353b3c",
+        "metal": 0.82,
+        "rough": 0.29
+      },
+      {
+        "name": "Left witness",
+        "shape": "sphere",
+        "x": -1.7,
+        "y": 1.86,
+        "z": 0.2,
+        "size": 0.22,
+        "rotation": 0,
+        "spin": 0,
+        "color": "#d9e3db",
+        "metal": 0.82,
+        "rough": 0.18
+      },
+      {
+        "name": "Right witness",
+        "shape": "sphere",
+        "x": 1.7,
+        "y": 1.86,
+        "z": 0.2,
+        "size": 0.22,
+        "rotation": 0,
+        "spin": 0,
+        "color": "#d9e3db",
+        "metal": 0.82,
+        "rough": 0.18
+      },
+      {
+        "name": "Rear sentinel -1",
+        "shape": "box",
+        "x": -1.3,
+        "y": 0.7,
+        "z": -1.8,
+        "size": 0.7,
+        "rotation": 45,
+        "spin": -45,
+        "color": "#2b3433",
+        "metal": 0.88,
+        "rough": 0.26
+      },
+      {
+        "name": "Rear sentinel 1",
+        "shape": "box",
+        "x": 1.3,
+        "y": 0.7,
+        "z": -1.8,
+        "size": 0.7,
+        "rotation": 45,
+        "spin": 45,
+        "color": "#2b3433",
+        "metal": 0.88,
+        "rough": 0.26
+      }
+    ]
+  }
+}
