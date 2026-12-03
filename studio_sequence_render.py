@@ -10,6 +10,7 @@ import studio_tracked_graphic as tracked
 import studio_mv_live_participant as live
 import studio_mv_live_editorial as editorial
 import studio_cinematic_layers as cine
+import studio_cinematic_effects as effects
 
 def run(args, cancel, timeout=1800):
     with tempfile.TemporaryFile() as err:
@@ -51,6 +52,11 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
                     args+=['-ss',f"{x['offset']/30:.9f}",'-i',media(x['asset'])]
                     geometry=cine.camera_filter(x['camera'],x['offset'],width,height) if 'camera' in x else f'scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1'
                     f=f'[{idx}:v]fps=30,{geometry},format=yuva420p,trim=end_frame={n},setpts=PTS-STARTPTS'
+                    if 'effects' in x:
+                        finishing=effects.graph(x['effects'],x['offset'],n,width,height,i,tl.duration_frames(assets[x['asset']]['duration']))
+                        if finishing:
+                            incoming,parts,outgoing=finishing
+                            filters.append(f+f'[{incoming}]');filters.extend(parts);f=f'[{outgoing}]null'
                     fi=x.get('fade_in',x['fade']);fo=x.get('fade_out',x['fade'])
                 if fi:f+=f',fade=t=in:s=0:n={fi}:alpha=1'
                 if fo:f+=f',fade=t=out:s={n-fo}:n={fo}:alpha=1'

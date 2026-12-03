@@ -82,8 +82,12 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
                 slider.evaluate("(e,f)=>{e.value=f;e.dispatchEvent(new Event('input',{bubbles:true}));}",frame)
                 return page.locator('#cineFrameInfo').inner_text().split(' · ')[2]
             local_samples=[frame_text(i) for i in range(24)]
+            expect(page.locator('#cineCompile')).to_be_enabled()
             page.locator('#cineCompile').click()
-            expect(page.locator('#cineCurveLabel')).to_contain_text('Compiled native curve')
+            try:expect(page.locator('#cineCurveLabel')).to_contain_text('Compiled native curve',timeout=20000)
+            except AssertionError as exc:
+                page.locator('#cineLab').screenshot(path=str(proof/'curve-compile-failure.png'))
+                raise AssertionError('Curve compile status: '+page.locator('#cineStatus').inner_text()) from exc
             assert [frame_text(i) for i in range(24)]==local_samples
             frame_text(2)
             expect(page.locator('#cineFrameInfo')).to_contain_text('0.900')
@@ -335,20 +339,29 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             footage=tmp_path/'production-footage.mp4'
             subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=s=320x180:r=30:d=3','-vf','hue=h=115','-c:v','libx264','-threads','1',str(footage)],check=True)
             broll.append({'name':'production-footage','path':footage,'keywords':[]})
+            black=tmp_path/'black-footage.mp4'
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=black:s=320x180:r=30:d=3','-c:v','libx264','-threads','1',str(black)],check=True)
+            broll.append({'name':'a-black','path':black,'keywords':[]})
             page.locator('#seqRefresh').click()
             expect(page.locator('#seqStatus')).to_contain_text('revision 7')
             page.locator('#seqCuePanel > summary').click()
             page.locator('#seqCueTrack').select_option('score')
+            page.locator('#seqPlanLyrics').locator('..').locator('summary').click()
+            page.locator('#seqPlanLyrics').fill('[00:00.00] Original first line\n[00:01.50] Original second line')
+            expect(page.locator('#seqPlanFinish')).to_be_checked()
             page.locator('#seqPlanReview').click()
             expect(page.locator('#seqPlanResult')).to_contain_text('proposed shots',timeout=30000)
             expect(page.locator('#seqPlanApply')).to_be_enabled()
             expect(page.locator('#seqPlanSave')).to_be_enabled()
+            expect(page.locator('#seqPlanResult')).to_contain_text('2 imported lyric lines')
+            expect(page.locator('#seqPlanResult')).to_contain_text('finishing keys')
+            expect(page.locator('#seqPlanResult')).not_to_contain_text('Available cutaway: a-black')
             before=page.request.get(url+'/api/projects/test/sequence').json()
             assert before['revision']==7 and len(before['state']['layers'])==1
-            page.locator('#seqCuePanel').screenshot(path=str(proof/'r22-production-plan.png'))
+            page.locator('#seqCuePanel').screenshot(path=str(proof/'r23-production-plan.png'))
             assert page.locator('#seqCuePanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
             page.set_viewport_size({'width':1280,'height':900})
-            page.locator('#seqCuePanel').screenshot(path=str(proof/'r22-production-plan-wide.png'))
+            page.locator('#seqCuePanel').screenshot(path=str(proof/'r23-production-plan-wide.png'))
             assert page.locator('#seqCuePanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
             page.locator('#seqPlanApply').click()
             expect(page.locator('#seqStatus')).to_contain_text('revision 8')
@@ -356,6 +369,10 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             assert after['state']['layers'][0]==before['state']['layers'][0]
             assert after['state']['layers'][1]['asset']=='production-footage'
             assert len(after['state']['layers'][1]['camera'])>=2
+            layer=after['state']['layers'][1];assert 2<=len(layer['effects'])<=16
+            page.locator('#seqTracks').get_by_role('button',name='Edit',exact=True).last.click()
+            assert json.loads(page.locator('#seqFxKeys').input_value())==layer['effects']
+            page.locator('#seqCancelEdit').click()
             result=page.request.post(url+'/api/projects/test/sequence/render',data={'revision':8,'format':'720p','encoder':'cpu'})
             assert result.ok,result.text()
             jobid=result.json()['job_id'];deadline=time.monotonic()+120
@@ -366,7 +383,7 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             assert job['status']=='done',job
             movie=page.request.get(url+job['outputs']['video'])
             assert movie.ok
-            dest=proof/'r22-production-edit.mp4';dest.write_bytes(movie.body())
+            dest=proof/'r23-production-edit.mp4';dest.write_bytes(movie.body())
             meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dest)]))
             assert any(s['codec_type']=='audio' for s in meta['streams'])
             assert any(s['codec_type']=='video' and int(s['nb_frames'])==90 for s in meta['streams'])

@@ -216,3 +216,11 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 #seqPlanResult .production-shot{padding:5px 0;border-top:1px solid #2d4031;font-variant-numeric:tabular-nums;color:#d1e1d3}
 #seqPlanResult .production-take{color:#b1e9a5;font-weight:500;padding-top:6px}
 #seqPlanApply{margin-top:5px;white-space:normal}
+
+/* R23 optional production controls, scoped to the existing editor. */
+.production-options{min-width:0;color:#c5d8c9;font-size:12px;line-height:1.5}
+.production-options label{display:block;overflow-wrap:anywhere}
+.production-options input[type=checkbox]{accent-color:var(--accent);vertical-align:middle;margin-right:5px}
+.production-options details,.production-options[open]{margin:7px 0;padding:8px;border:1px solid #34483a;border-radius:7px}
+.production-options summary{cursor:pointer;color:#d9e9db;font-weight:600}
+.production-options textarea{display:block;width:100%;box-sizing:border-box;min-height:48px;resize:vertical;margin:5px 0}

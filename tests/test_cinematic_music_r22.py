@@ -72,3 +72,25 @@ def test_long_phase_and_silent_tail(bpm):
     r=m.plan(x)['rhythm'];assert len(r['beats'])==len(starts)
     assert max(abs(f/30-s) for f,s in zip(r['beats'],starts))<.05
     assert max(r['beats'])<170*30
+
+
+def test_lrc_repeats_offset_and_excerpt():
+    text='[ar:Original]\n[offset:100]\n[00:00.50][00:04.00]First\n[00:02.00]Second\n[00:06.00]'
+    r=m.lrc_lines(text,150,30)
+    assert r==[{'start':0,'end':33,'text':'First'},{'start':33,'end':93,'text':'Second'},{'start':93,'end':150,'text':'First'}]
+    with pytest.raises(ValueError):m.lrc_lines('[00:01.00]one\n[00:01.00]two',90)
+    with pytest.raises(ValueError):m.lrc_lines('[00:01.00]<00:01.05>word',90)
+
+
+def test_quality_rank_and_finishing_keys():
+    r=m.plan(song());r['timeline_start']=0
+    state={'base':{'frames':480},'layers':[],'transitions':[]}
+    assets={'a':{'duration':20,'has_video':True,'quality':.2},'b':{'duration':20,'has_video':True,'quality':.8,'approved_range':[60,240]},'c':{'duration':20,'has_video':True,'quality':.6}}
+    def scan(a,n):return [(a['quality'],a['approved_range'][0])]
+    rows=m.cutaway_actions(r,state,assets,quality_scan=scan,finish=True)
+    assert len(rows)==2 and rows[0]['layer']['asset']=='b' and rows[0]['layer']['offset']==60
+    assert all(x['layer']['asset']!='a' for x in rows)
+    assert r['take_evidence'][0]['quality']==.8
+    import studio_cinematic_effects as fx
+    for x in rows:
+        l=x['layer'];k=fx.validate(l['effects'],600);assert k[0]['frame']==l['offset'] and k[-1]['frame']==l['offset']+l['length']-1

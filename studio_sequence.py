@@ -9,6 +9,7 @@ import studio_tracked_graphic as tracked
 import studio_mv_live_participant as live
 import studio_mv_live_editorial as editorial
 import studio_cinematic_layers as cine
+import studio_cinematic_effects as effects
 
 SCHEMA=1
 HISTORY=24
@@ -58,6 +59,9 @@ def validate(state,assets,*,check_versions=True):
             bounds(x['asset'],x['offset'],n,'has_video');integer(x['fade'],0,n//2)
             fi=integer(x.get('fade_in',x['fade']),0,n);integer(x.get('fade_out',x['fade']),0,n-fi)
             if 'camera' in x:cine.camera(x['camera'],tl.duration_frames(assets[x['asset']]['duration']))
+            if 'effects' in x:
+                effects.validate(x['effects'],tl.duration_frames(assets[x['asset']]['duration']))
+                if n>effects.MAX_EFFECT_FRAMES:raise ValueError('Picture finishing is limited to 60 seconds per layer')
         elif x['kind']=='title':
             cine.title(x['title']);fi=integer(x.get('fade_in',0),0,n);integer(x.get('fade_out',0),0,n-fi)
         elif x['kind']=='tracked':
@@ -73,6 +77,7 @@ def validate(state,assets,*,check_versions=True):
             if x['effect'] not in SFX:raise ValueError('Unsupported effect')
             gain(x['gain']);integer(x.get('offset',0),0,tl.MAX_FRAMES-n)
         else:raise ValueError('Unknown track kind')
+    if sum(x['length'] for x in state['layers'] if x['kind']=='visual' and 'effects' in x)>3600:raise ValueError('Picture finishing budget: 120 combined seconds')
     participants=[x for x in state['layers'] if x['kind']=='participant']
     if len(participants)>4 or sum(x['length'] for x in participants)>720:raise ValueError('Live participant budget: four layers and 24 combined seconds')
     editorial_layers=[x for x in state['layers'] if x['kind']=='editorial']
@@ -123,6 +128,7 @@ def apply(state,action,assets):
         if typ=='visual':
             row={**common,'asset':x['asset'],'offset':x.get('offset',0),'fade':x.get('fade',0),**{k:x[k] for k in ('fade_in','fade_out') if k in x}}
             if 'camera' in x:row['camera']=cine.camera(x['camera'],tl.duration_frames(assets[x['asset']]['duration']))
+            if 'effects' in x:row['effects']=effects.validate(x['effects'],tl.duration_frames(assets[x['asset']]['duration']))
             # Camera keys belong to the source clock, so ripple edits retain them.
         elif typ=='title': row={**common,'title':cine.title(x['title']),'fade_in':x.get('fade_in',0),'fade_out':x.get('fade_out',0)}
         elif typ=='tracked': row={**common,**tracked.config(x)}

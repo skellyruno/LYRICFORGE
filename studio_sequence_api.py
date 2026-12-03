@@ -43,6 +43,8 @@ class ProductionPlanRequest(BaseModel):
     music_layer:str=Field(min_length=1,max_length=40)
     style:str=Field(default='narrative',pattern=r'^(performance|narrative|abstract)$')
     lyrics:list[dict]=Field(default_factory=list,max_length=1000)
+    lrc:str=Field(default='',max_length=80000)
+    finish:bool=False
 
 class ScenePreviewRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
@@ -140,8 +142,9 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         def f():
             from studio_cinematic_music import sequence_plan,cutaway_actions
             _,_,a,store=context(pid);state=store.snapshot(body.revision)
-            result=sequence_plan(state,a,body.music_layer,body.style,body.lyrics)
-            actions=cutaway_actions(result,state,a)
+            result=sequence_plan(state,a,body.music_layer,body.style,body.lyrics,lrc=body.lrc)
+            actions=cutaway_actions(result,state,a,quality_scan=documentary.windows,finish=body.finish)
+            result['finish']=body.finish
             action={'op':'batch','actions':actions} if actions else None
             if action:seq.apply(state,action,a)
             store.snapshot(body.revision)

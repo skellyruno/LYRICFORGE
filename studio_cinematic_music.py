@@ -1,5 +1,6 @@
 """R22: deterministic soundtrack analysis and review-only production planning."""
 import math
+import re
 import subprocess
 from pathlib import Path
 import numpy as np
@@ -128,7 +129,39 @@ def plan(samples,style='narrative',lyrics=()):
             'notice':'Estimated tempo, section similarity and shot proposals; no semantic or lyric alignment inference. No edits applied.'}
 
 
-def sequence_plan(state,assets,layer_id,style='narrative',lyrics=()):
+def lrc_lines(text,frames,source_offset=0):
+    """Import authored line starts; end times are estimates, not forced alignment."""
+    if not isinstance(text,str) or len(text)>80000:raise ValueError('Timed lyrics exceed import budget')
+    entries={};shift=0;seen_offset=False
+    stamp=re.compile(r'\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]')
+    for line in text.splitlines():
+        line=line.strip().lstrip('\ufeff')
+        if not line:continue
+        meta=re.fullmatch(r'\[offset:([+-]?\d{1,6})\]',line,re.I)
+        if meta:
+            if seen_offset:raise ValueError('Duplicate LRC offset')
+            shift=int(meta[1]);seen_offset=True;continue
+        if re.fullmatch(r'\[(?:ar|al|ti|au|by|re|ve|length):[^\]]*\]',line,re.I):continue
+        times=[]
+        while (m:=stamp.match(line)):
+            fraction=float('0.'+m[3]) if m[3] else 0.
+            times.append(int(m[1])*60+int(m[2])+fraction);line=line[m.end():]
+        if not times:raise ValueError('Expected LRC line timestamps [mm:ss.xx]')
+        if len(line.strip())>500 or re.search(r'<\d+:\d+',line):raise ValueError('Use line-timed LRC; enhanced word tags are not supported yet')
+        for t in times:
+            f=round(t*FPS)
+            if f in entries and entries[f]!=line.strip():raise ValueError('Conflicting LRC lines at the same time')
+            entries[f]=line.strip()
+            if len(entries)>1000:raise ValueError('Too many timed lyric lines')
+    starts=sorted(entries);out=[];delta=round(shift*FPS/1000)-source_offset
+    for i,f in enumerate(starts):
+        end=starts[i+1] if i+1<len(starts) else f+120
+        a=max(0,f+delta);b=min(frames,end+delta)
+        if a<b and entries[f]:out.append(dict(start=a,end=b,text=entries[f]))
+    return out
+
+
+def sequence_plan(state,assets,layer_id,style='narrative',lyrics=(),*,lrc=''):
     layers=[x for x in state['layers'] if x['id']==layer_id and x['kind'] in ('music','stem') and x['gain']>0]
     if len(layers)!=1:raise ValueError('Select a non-muted soundtrack layer')
     x=layers[0];seconds=x['length']/FPS
@@ -142,12 +175,15 @@ def sequence_plan(state,assets,layer_id,style='narrative',lyrics=()):
     data=np.frombuffer(raw,dtype='<f4');n=round(seconds*RATE)
     if abs(len(data)-n)>320:raise ValueError('Soundtrack source duration mismatch')
     data=np.pad(data[:n],(0,max(0,n-len(data))))
+    if lrc and lyrics:raise ValueError('Supply LRC or explicit lyric ranges, not both')
+    if lrc:lyrics=lrc_lines(lrc,x['length'],x['offset'])
     result=plan(data,style,lyrics)
+    if lrc:result['lyric_timing']='Imported LRC starts; ends estimated from next line (last line up to four seconds).'
     result.update(timeline_start=x['at'],source_offset=x['offset'],layer=layer_id,asset=x['asset'])
     return result
 
 
-def cutaway_actions(result,state,assets):
+def cutaway_actions(result,state,assets,*,quality_scan=None,finish=False):
     """At most six non-overlapping, reviewable picture layers using existing media.
     Camera keys approximate the shared scale envelope on the source frame clock.
     """
@@ -160,14 +196,29 @@ def cutaway_actions(result,state,assets):
         length=math.floor(float(a['duration'])*FPS+1e-7)
         lo,hi=a.get('approved_range',(0,length));hi=min(hi,length)
         if 0<=lo<hi:candidates.append((k,lo,hi))
+    measured={};evidence=[]
+    if quality_scan is not None:
+        # Reuse the approved-range scanner, once per candidate, with a hard asset budget.
+        max_shot=min(180,max((s['end']-s['start'] for s in result['shots']),default=0))
+        for k,lo,hi in candidates[:6]:
+            n=min(max_shot,hi-lo)
+            if n<24:continue
+            try:rows=quality_scan({**assets[k],'approved_range':(lo,hi)},n)
+            except (ValueError,OSError,RuntimeError,subprocess.TimeoutExpired):continue
+            valid=[(float(q),int(off)) for q,off in rows if math.isfinite(q) and .35<=q<=1 and type(off) is int and lo<=off<=hi-n]
+            if valid:
+                q,off=max(valid,key=lambda row:(row[0],-row[1]));measured[k]=(q,off,n)
     for s in result['shots']:
         if len(actions)>=min(6,max(0,12-len(state['layers']))):break
         if s['review_lyric_split']:continue
         a=result['timeline_start']+s['start'];b=result['timeline_start']+s['end'];n=b-a
         if n<24 or b>state['base']['frames'] or any(a<hi and b>lo for lo,hi in occupied):continue
         choices=[(k,lo,hi) for k,lo,hi in candidates if hi-lo>=n and k not in used]
+        if quality_scan is not None:
+            choices=[(k,measured[k][1],measured[k][1]+measured[k][2]) for k,lo,hi in choices if k in measured and measured[k][2]>=n]
         if not choices:continue
-        k,lo,hi=min(choices,key=lambda q:(q[2]-q[1]-n,q[0]));used.add(k)
+        k,lo,hi=min(choices,key=lambda q:(-measured[q[0]][0] if quality_scan is not None else 0.,q[2]-q[1]-n,q[0]));used.add(k)
+        if quality_scan is not None:evidence.append({'asset':k,'quality':measured[k][0],'offset':lo,'length':n,'at':a})
         ident=next((f'production-{i}' for i in range(1,100) if f'production-{i}' not in ids),None)
         if ident is None:break
         ids.add(ident)
@@ -178,5 +229,21 @@ def cutaway_actions(result,state,assets):
             if scale[i]>1.015 and min(abs(i-j) for j in marks)>=6:marks.append(i)
         zoom={'wide':1.,'medium':1.045,'detail':1.1,'close':1.08}[s['framing']]
         keys=[{'frame':lo+i,'zoom':round(float(zoom*scale[i]),4),'x':.5,'y':.5,'ease':'smooth'} for i in sorted(marks)]
-        actions.append({'op':'put','layer':{'id':ident,'kind':'visual','asset':k,'at':a,'length':n,'offset':lo,'fade':0,'camera':keys}})
+        layer={'id':ident,'kind':'visual','asset':k,'at':a,'length':n,'offset':lo,'fade':0,'camera':keys}
+        if finish:
+            values=np.asarray(result['effect_frames'])[s['start']:s['end'],1:3];marks=[0,n-1]
+            # Highest interpolation error first, with endpoints retained and bounded keys.
+            while len(marks)<16:
+                best=(0.,None)
+                for l,r in zip(sorted(marks),sorted(marks)[1:]):
+                    if r-l<2:continue
+                    t=np.arange(1,r-l)/(r-l);t=t*t*(3-2*t)
+                    expected=values[l]+t[:,None]*(values[r]-values[l]);err=np.max(np.abs(values[l+1:r]-expected),axis=1)
+                    j=int(np.argmax(err));score=float(err[j])
+                    if score>best[0]:best=(score,l+j+1)
+                if best[0]<.008 or best[1] is None:break
+                marks.append(best[1])
+            layer['effects']=[{'frame':lo+i,'glow':round(float(values[i,0]),4),'chromatic':round(float(values[i,1]),4)} for i in sorted(marks)]
+        actions.append({'op':'put','layer':layer})
+    if quality_scan is not None:result['take_evidence']=evidence
     return actions
