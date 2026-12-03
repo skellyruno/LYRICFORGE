@@ -255,3 +255,11 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 .production-board img{max-height:144px;max-width:min(100%,256px);justify-self:start}
 .production-board .board-block .preset-bar{margin:0;gap:6px;flex-wrap:wrap}
 .production-board .board-block .clip-fine{margin:3px 0}
+
+/* Stem/camera mapping uses the established production workspace controls. */
+.stem-panel .stem-pair{padding:8px;margin:8px 0;border:1px solid #34483a;border-radius:7px}
+.stem-panel .stem-pair-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;color:#d6e7d8}
+.stem-panel .stem-pair-head button{font-size:11px;padding:3px 8px}
+.stem-panel #seqStemResult:not(:empty){padding:9px;border:1px solid #34483a;border-radius:7px;background:#101913}
+.stem-panel .production-shot{padding:5px 0;border-top:1px solid #2d4031;overflow-wrap:anywhere}
+.stem-panel #seqStemPairs{max-height:365px;overflow-y:auto;scrollbar-color:#486b4d #101913}

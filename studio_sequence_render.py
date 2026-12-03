@@ -12,9 +12,9 @@ import studio_mv_live_editorial as editorial
 import studio_cinematic_layers as cine
 import studio_cinematic_effects as effects
 
-def run(args, cancel, timeout=1800):
+def run(args, cancel, timeout=1800, *, cwd=None):
     with tempfile.TemporaryFile() as err:
-        p=subprocess.Popen(['ffmpeg','-hide_banner','-nostdin','-v','error','-y',*args],stdout=subprocess.DEVNULL,stderr=err,stdin=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0) if os.name=='nt' else 0)
+        p=subprocess.Popen(['ffmpeg','-hide_banner','-nostdin','-v','error','-y',*args],stdout=subprocess.DEVNULL,stderr=err,stdin=subprocess.DEVNULL,cwd=cwd,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0) if os.name=='nt' else 0)
         try:
             end=time.monotonic()+timeout
             while p.poll() is None:
@@ -26,13 +26,13 @@ def run(args, cancel, timeout=1800):
         finally:
             if p.poll() is None:p.kill();p.wait()
 
-def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progress=lambda n:None,encoder="cpu"):
+def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progress=lambda n:None,encoder="cpu",caption_ass=None):
     seq.validate(state,assets);total=state['base']['frames'];seconds=total/30; samples=total*1600
-    target=Path(target)
+    target=Path(target).resolve()
     def media(key):return str(Path(assets[key]['path']).resolve())
     with tempfile.TemporaryDirectory(prefix='sequence-',dir=target.parent) as tmp:
         tmp=Path(tmp);base=tmp/'base.mp4'
-        prepared=quality.picture_copy_source(state,assets,width,height)
+        prepared=None if caption_ass else quality.picture_copy_source(state,assets,width,height)
         copy_picture=prepared is not None
         if copy_picture:base=prepared;progress(65)
         else:tl.render(state['base'],assets,base,width=width,height=height,check_cancel=cancel,progress=lambda n,t:progress(round(65*n/t)))
@@ -108,6 +108,10 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
             filters.append(f'[{bed}][key]sidechaincompress=threshold=0.025:ratio=5:attack=20:release=250[ducked]');audio.append('ducked')
         mix=[voice]+audio
         filters.append(''.join(f'[{x}]' for x in mix)+f'amix=inputs={len(mix)}:normalize=0,alimiter=limit=0.95:level=0:latency=1,aresample=48000,apad,atrim=end_sample={samples},asetpts=N/SR/TB[aout]')
+        if caption_ass:
+            if not isinstance(caption_ass,str) or len(caption_ass)>4_000_000:raise ValueError('Invalid internal caption payload')
+            (tmp/'captions.ass').write_text(caption_ass,encoding='utf-8')
+            filters.append(f'[{video}]ass=filename=captions.ass[captioned]');video='captioned'
         if copy_picture:filters.pop(0)
         else:filters.append(f'[{video}]format=yuv420p,trim=end_frame={total},settb=1/30,setpts=N[vout]')
         out=tmp/'result.mp4';graph=tmp/'graph.txt';graph.write_text(';'.join(filters),encoding='utf-8')
@@ -120,7 +124,7 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
         cpu_args=['-c:v','libx264','-crf','18','-preset','veryfast','-threads','2']
         def encode(codec):
             opts=cpu_args if codec=='libx264' else perf.encode_args(codec,'quality',width,height,2)
-            run([*args,'-filter_complex_threads','1',*edit.graph_file_args(str(graph)),'-map','[vout]','-map','[aout]',*opts,'-c:a','aac','-b:a','192k','-r','30','-fps_mode','cfr','-video_track_timescale','30000','-movflags','+faststart',str(out)],cancel)
+            run([*args,'-filter_complex_threads','1',*edit.graph_file_args(str(graph)),'-map','[vout]','-map','[aout]',*opts,'-c:a','aac','-b:a','192k','-r','30','-fps_mode','cfr','-video_track_timescale','30000','-movflags','+faststart',str(out)],cancel,**({'cwd':tmp} if caption_ass else {}))
         try:
             if copy_picture:
                 selected='copy'

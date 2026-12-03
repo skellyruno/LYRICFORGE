@@ -1,0 +1,142 @@
+"""Real editor + FFmpeg stem switching and native styled captions."""
+import json
+import os
+import socket
+import subprocess
+import threading
+import time
+import uuid
+import wave
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from playwright.sync_api import sync_playwright, expect
+import uvicorn
+import studio_sequence_api as api
+
+
+def probe(path):
+    data=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(path)]))
+    return {'duration':float(data['format']['duration']),'has_video':any(s['codec_type']=='video' for s in data['streams']),'has_audio':any(s['codec_type']=='audio' for s in data['streams'])}
+
+
+def test_multicamera_caption_workflow(tmp_path):
+    n=8*16000;t=np.arange(n)/16000;beat=np.zeros(n)
+    for i in range(16):
+        p=i*8000;u=np.arange(1600)/16000;beat[p:p+1600]=.5*np.sin(2*np.pi*80*u)*np.exp(-45*u)
+    a=.22*np.sin(2*np.pi*400*t)*(t<4);b=.09*np.sin(2*np.pi*1200*t)*(t>=4)
+    broll=[]
+    for key,x in [('mix',beat+a+b),('vox',a),('instrument',b)]:
+        path=tmp_path/(key+'.wav')
+        with wave.open(str(path),'wb') as w:
+            w.setparams((1,2,16000,len(x),'NONE','not compressed'));w.writeframes((x*32767).astype('<i2').tobytes())
+        broll.append({'name':key,'path':path,'keywords':['soundtrack']})
+    for key,color in [('source','black'),('camera-a','red'),('camera-b','blue')]:
+        path=tmp_path/(key+'.mp4')
+        subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i',f'color={color}:s=320x180:r=30:d=8','-c:v','libx264','-threads','1',str(path)],check=True)
+        if key!='source':broll.append({'name':key,'path':path,'keywords':[]})
+    source=tmp_path/'source.mp4'
+    project={'kind':'clip_source','status':'ready','source_file':'source.mp4','title':'Multicamera QA','clip_suggestions':[{'start':0.,'end':8.,'score':.9,'title':'Stem QA','reasons':['Local fixture']}]}
+    app=FastAPI();jobs={};lock=threading.Lock();executor=ThreadPoolExecutor(max_workers=1)
+    def register(*args):
+        job=uuid.uuid4().hex
+        with lock:jobs[job]={'id':job,'status':'rendering','stage':'preparing','progress':0}
+        return job
+    def check_cancel(job):
+        with lock:
+            if jobs[job].get('cancel'):raise RuntimeError('Cancelled')
+    def failed(job,exc,started):
+        with lock:jobs[job].update(status='error',stage='error',error=str(exc))
+    app.include_router(api.build_router(project_dir=lambda pid:tmp_path,read_project=lambda pid:project,broll_library=lambda:broll,brand_asset=lambda k:None,probe_media=probe,register_job=register,executor=executor,jobs=jobs,job_lock=lock,fail_job=failed,check_cancel=check_cancel,sanitize_settings=lambda a:{}))
+    @app.get('/api/projects/test')
+    def info():return project
+    @app.get('/api/projects/test/source')
+    def original():return FileResponse(source,media_type='video/mp4')
+    @app.get('/api/clips/capabilities')
+    def caps():return {}
+    @app.get('/api/jobs/{job}')
+    def get_job(job:str):
+        with lock:
+            if job not in jobs:raise HTTPException(404)
+            return dict(jobs[job])
+    app.mount('/static',StaticFiles(directory='static'),name='static')
+    sock=socket.socket();sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    server=uvicorn.Server(uvicorn.Config(app,log_level='warning'))
+    thread=threading.Thread(target=lambda:server.run(sockets=[sock]),daemon=True);thread.start()
+    try:
+        deadline=time.monotonic()+10
+        while not server.started and time.monotonic()<deadline:time.sleep(.05)
+        assert server.started
+        proof=Path(os.getenv('SCENE_PROOF_DIR','scene-proof'));proof.mkdir(parents=True,exist_ok=True)
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True,args=['--use-angle=swiftshader','--enable-unsafe-swiftshader'])
+            page=browser.new_page(viewport={'width':1280,'height':900});page.set_default_timeout(30000)
+            url=f'http://127.0.0.1:{port}';endpoint=url+'/api/projects/test/sequence'
+            page.goto(url+'/static/index.html?desktop=1',wait_until='domcontentloaded')
+            page.wait_for_function('typeof window.SkellyClips?.open === "function"')
+            page.evaluate("window.SkellyClips.open('test')")
+            page.locator('#clipReadyStep').wait_for(state='visible')
+            page.locator('#sequencePanel > summary').click()
+            expect(page.locator('#seqStatus')).to_contain_text('revision 0')
+            result=page.request.post(endpoint+'/edit',data={'revision':0,'action':{'op':'put','layer':{'id':'score','kind':'music','asset':'mix','at':0,'length':240,'offset':0,'gain':1,'duck':False}}})
+            assert result.ok,result.text()
+            before=result.json()['state']
+            page.locator('#seqRefresh').click();expect(page.locator('#seqStatus')).to_contain_text('revision 1')
+            page.locator('#seqStemPanel > summary').click()
+            page.locator('#seqStemMix').select_option('score')
+            page.locator('#seqStemBeats').fill('2')
+            for i,(stem,cam) in enumerate([('vox','camera-a'),('instrument','camera-b')]):
+                row=page.locator('#seqStemPairs .stem-pair').nth(i)
+                row.locator('.stem-audio').select_option(stem)
+                row.locator('.stem-camera').select_option(cam)
+            page.locator('#seqStemReview').click()
+            expect(page.locator('#seqStemResult')).to_contain_text('synchronized shots',timeout=30000)
+            expect(page.locator('#seqStemResult')).to_contain_text('camera-a')
+            expect(page.locator('#seqStemResult')).to_contain_text('camera-b')
+            assert page.request.get(endpoint).json()['revision']==1
+            for width,name in [(1280,'wide'),(860,'compact')]:
+                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                page.locator('#seqStemPanel').evaluate("(e)=>e.scrollIntoView({block:'center'})")
+                page.locator('#seqStemPanel').screenshot(path=str(proof/f'r25-stem-panel-{name}.png'))
+                assert page.locator('#seqStemPanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            page.locator('#seqStemApply').click();expect(page.locator('#seqStatus')).to_contain_text('revision 2')
+            after=page.request.get(endpoint).json()['state']
+            assert after['layers']==before['layers'] and after['base']['frames']==240
+            assert [x['asset'] for x in after['base']['pieces']]==['camera-a','camera-b']
+            page.locator('#seqCaptionStyle').locator('xpath=ancestor::details[1]').locator('summary').click()
+            page.locator('#seqCaptionStyle').select_option('word-highlight')
+            words=[{'start':1.,'end':2.,'text':'Voice'},{'start':2.,'end':3.,'text':'first'},{'start':5.,'end':6.,'text':'Music'},{'start':6.,'end':7.,'text':'next'}]
+            page.locator('#seqCaptionWords').fill(json.dumps(words))
+            page.locator('#seqEncoder').select_option('cpu')
+            page.locator('#seqRender').click()
+            expect(page.locator('#seqOutput').get_by_text('Download styled ASS')).to_be_visible(timeout=120000)
+            movie=page.request.get(url+page.locator('#seqOutput').get_by_text('Download sequence').get_attribute('href'))
+            assert movie.ok;dest=proof/'r25-stem-caption-edit.mp4';dest.write_bytes(movie.body())
+            ass=page.request.get(url+page.locator('#seqOutput').get_by_text('Download styled ASS').get_attribute('href'))
+            assert ass.ok and ass.text().count('Dialogue:')==4
+            (proof/'r25-captions.ass').write_text(ass.text(),encoding='utf-8')
+            meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dest)]))
+            assert any(s['codec_type']=='video' and int(s['nb_frames'])==240 for s in meta['streams'])
+            assert any(s['codec_type']=='audio' and abs(float(s['duration'])-8)<.05 for s in meta['streams'])
+            def picture(t):
+                return np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-ss',str(t),'-i',str(dest),'-frames:v','1','-vf','scale=320:180','-f','rawvideo','-pix_fmt','rgb24','-threads','1','-']),np.uint8).reshape(180,320,3)
+            x=picture(1.5);y=picture(5.5)
+            assert x[:90,:,0].mean()>200 and x[:90,:,2].mean()<30
+            assert y[:90,:,2].mean()>200 and y[:90,:,0].mean()<30
+            assert np.abs(picture(1.5).astype(float)-picture(2.5)).sum()>1000
+            audio=np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-i',str(dest),'-vn','-ac','1','-ar','16000','-f','f32le','-']),dtype='<f4')
+            mix=beat+a+b
+            assert len(audio)>=len(mix) and np.corrcoef(audio[:len(mix)],mix)[0,1]>.98
+            page.locator('#seqUndo').click();expect(page.locator('#seqStatus')).to_contain_text('revision 3')
+            assert page.request.get(endpoint).json()['state']==before
+            browser.close()
+    finally:
+        server.should_exit=True;thread.join(timeout=10)
+        with lock:
+            for job in jobs.values():
+                if job['status']=='rendering':job['cancel']=True
+        executor.shutdown(wait=True,cancel_futures=True)

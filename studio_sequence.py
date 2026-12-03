@@ -117,7 +117,10 @@ def apply(state,action,assets):
     elif kind=='ripple':
         from studio_sequence_ripple import ripple
         s=ripple(s,action['instruction'],assets)
-    elif kind=='assemble-picture':
+    elif kind in ('assemble-picture','stem-assembly'):
+        if kind=='stem-assembly':
+            from studio_stem_direction import verify_versions
+            verify_versions(assets,action['versions'],action['edits'])
         from studio_cinematic_assembly import assemble
         s['base']=assemble(s['base'],s['layers'],s['transitions'],assets,action['edits'],max_pieces=tl.MAX_PIECES)
     elif kind=='base':

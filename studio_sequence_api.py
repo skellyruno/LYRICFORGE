@@ -36,6 +36,8 @@ class Request(BaseModel):
     mode:str=Field(default='direct',pattern=r'^(direct|film|semantic|documentary)$')
     review_picture:bool=False
     deep_review:bool=False
+    caption_style:str=Field(default='off',pattern=r'^(off|subtitles|word-highlight)$')
+    caption_words:list[dict]=Field(default_factory=list,max_length=10000)
     encoder:str=Field(default='auto',pattern=r'^(auto|cpu|gpu)$')
     format:str=Field(default='720p',pattern=r'^(720p|1080p|2160p|portrait|square)$')
 
@@ -43,6 +45,12 @@ class ProductionBoardRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
     board_revision:int=Field(ge=0,strict=True)
     command:dict
+
+class StemPlanRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    mix_layer:str=Field(min_length=1,max_length=40)
+    pairs:list[dict]=Field(min_length=2,max_length=6)
+    min_beats:int=Field(default=4,ge=1,le=16,strict=True)
 
 class ProductionPlanRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
@@ -189,6 +197,17 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             if not png.startswith(b'\x89PNG\r\n\x1a\n') or len(png)>1000000:raise ValueError('Invalid reference picture')
             if board.asset_version(a,ref['asset'],ref['offset'],1)!=ref['version']:raise ValueError('Reference media changed during decode')
             return Response(png,media_type='image/png',headers={'Cache-Control':'no-store'})
+        return respond(f)
+
+    @router.post('/stem-plan')
+    def stem_plan(pid:str,body:StemPlanRequest):
+        def f():
+            from studio_stem_direction import plan
+            _,_,a,store=context(pid);state=store.snapshot(body.revision)
+            result=plan(state,a,body.mix_layer,body.pairs,body.min_beats)
+            seq.apply(state,result['action'],a)
+            store.snapshot(body.revision)
+            return {**result,'revision':body.revision}
         return respond(f)
 
     @router.post('/production-plan')
@@ -366,13 +385,19 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         def f():
             root,data,a,store=context(pid);s=store.snapshot(body.revision)
             if body.format=='2160p' and any(x['kind'] in ('tracked','participant','editorial') for x in s['layers']):raise ValueError('Use 1080p for tracking, participant and editorial layers until UHD validation is complete')
+            words=tl.remap_words(data.get('original_words') or [],s['base']);caption_ass=None
+            w,h=SEQUENCE_FORMATS[body.format]
+            if body.caption_style!='off':
+                from studio_cinematic_captions import build
+                if body.caption_words:words=body.caption_words
+                caption_ass=build(words,s['base']['frames'],w,h,body.caption_style)
             settings=sanitize_settings(data.get('settings') or {});job=register_job(pid,'sequence',settings);out=root/f'sequence-{job}.mp4'
             def worker():
                 started=time.monotonic()
                 try:
                     def progress(n):
                         with job_lock:jobs[job].update(stage='timeline_render',progress=min(99,n))
-                    w,h=SEQUENCE_FORMATS[body.format];encoding=renderer.render(s,a,out,width=w,height=h,cancel=lambda:check_cancel(job),progress=progress,encoder=body.encoder)
+                    encoding=renderer.render(s,a,out,width=w,height=h,cancel=lambda:check_cancel(job),progress=progress,encoder=body.encoder,**({'caption_ass':caption_ass} if caption_ass else {}))
                     if not isinstance(encoding,dict):encoding={}
                     if body.review_picture:
                         from studio_sequence_visual_review import review
@@ -381,9 +406,14 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                         from studio_sequence_deep_review import review as deep_review
                         with job_lock:jobs[job].update(stage='export_quality_review',progress=99)
                         encoding['deep_review']=deep_review(out,s['base']['frames'],cancel=lambda:check_cancel(job))
-                    check_cancel(job);words=tl.remap_words(data.get('original_words') or [],s['base']);caption=out.with_suffix('.vtt');temp=caption.with_suffix('.tmp')
+                    check_cancel(job);caption=out.with_suffix('.vtt');temp=caption.with_suffix('.tmp')
                     try:temp.write_text(edit.to_vtt(edit.cues_from_words(words)),encoding='utf-8');os.replace(temp,caption)
                     finally:temp.unlink(missing_ok=True)
+                    if caption_ass:
+                        path=out.with_suffix('.ass');temp=path.with_suffix('.ass.tmp')
+                        try:temp.write_text(caption_ass,encoding='utf-8');os.replace(temp,path)
+                        finally:temp.unlink(missing_ok=True)
+                        encoding['styled_captions']=f'/api/projects/{pid}/sequence/output/{job}.ass'
                     credits=documentary.credits(s,a)
                     if credits['footage']:
                         path=out.with_suffix('.json');temp=path.with_suffix('.tmp')
@@ -398,8 +428,8 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         return respond(f)
     @router.get('/output/{filename}')
     def output(pid:str,filename:str):
-        if not re.fullmatch('[a-f0-9]{32}\\.(mp4|vtt|json)',filename):raise HTTPException(404,'Unknown export')
+        if not re.fullmatch('[a-f0-9]{32}\\.(mp4|vtt|ass|json)',filename):raise HTTPException(404,'Unknown export')
         p=project_dir(pid)/('sequence-'+filename)
         if not p.is_file() or p.is_symlink():raise HTTPException(404,'Export is not ready')
-        return FileResponse(p,media_type={'.mp4':'video/mp4','.vtt':'text/vtt','.json':'application/json'}[p.suffix],filename='SkellyMotion-Sequence'+p.suffix)
+        return FileResponse(p,media_type={'.mp4':'video/mp4','.vtt':'text/vtt','.ass':'text/plain','.json':'application/json'}[p.suffix],filename='SkellyMotion-Sequence'+p.suffix)
     return router
