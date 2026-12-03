@@ -1,0 +1,55 @@
+import numpy as np
+import pytest
+import wave
+import studio_cinematic_music as m
+
+
+def song():
+    t=np.arange(16*16000)/16000;x=np.zeros_like(t)
+    for j in range(32):
+        at=j*8000;u=np.arange(1600)/16000
+        x[at:at+len(u)]+=(.6 if j<16 else .25)*np.sin(2*np.pi*80*u)*np.exp(-45*u)
+    x[128000:]+=.25*np.sin(2*np.pi*1800*t[128000:])
+    return x.astype(np.float32)
+
+
+def test_rhythm_and_structure():
+    r=m.plan(song());assert r['frames']==480 and r['rhythm']['bpm']==pytest.approx(120,abs=3)
+    assert r['rhythm']['confidence']>.22
+    assert any(abs(s['start']-240)<=30 for s in r['sections'][1:])
+    assert r==m.plan(song())
+    assert r['shots'][0]['start']==0 and r['shots'][-1]['end']==480
+    assert all(a['end']==b['start'] for a,b in zip(r['shots'],r['shots'][1:]))
+    a=np.asarray(r['effect_frames']);assert a.shape==(480,4) and np.isfinite(a).all()
+    assert a[:,0].max()<=1.061 and a[:,1].max()<=.15 and a[:,2].max()<=.08
+    assert len(m.plan(song(),'abstract')['shots'])>len(r['shots'])
+
+
+def test_silence_and_lyrics():
+    r=m.plan(np.zeros(16000));assert r['rhythm']['bpm'] is None and len(r['sections'])==1
+    assert r['effect_frames']==[[1.,0.,0.,0.]]*30
+    r=m.plan(song(),lyrics=[{'start':10,'end':125,'text':'Original supplied line'}]);assert r['lyrics'][0]['end']==125
+    assert all(s['review_lyric_split']==(10<s['end']<125) for s in r['shots'])
+    with pytest.raises(ValueError):m.plan(song(),lyrics=[{'start':-1,'end':5,'text':'bad'}])
+    with pytest.raises(ValueError):m.plan(np.array([np.nan]))
+
+
+def test_real_offset_decode(tmp_path):
+    p=tmp_path/'track.wav';x=song()
+    with wave.open(str(p),'wb') as w:
+        w.setparams((1,2,16000,len(x),'NONE','not compressed'));w.writeframes((x*32767).astype('<i2').tobytes())
+    a={'score':{'path':p}};st={'layers':[{'id':'music','kind':'music','asset':'score','gain':1,'offset':30,'at':15,'length':300}]}
+    old=p.read_bytes();r=m.sequence_plan(st,a,'music')
+    assert r['timeline_start']==15 and r['source_offset']==30 and r['frames']==300 and p.read_bytes()==old
+    with pytest.raises(ValueError):m.sequence_plan(st,a,'missing')
+
+
+def test_safe_cutaway_batch():
+    r=m.plan(song());r['timeline_start']=15
+    st={'base':{'frames':495},'layers':[{'id':'production-1','kind':'visual','at':15,'length':135}], 'transitions':[]}
+    assets={'source':{'duration':20,'has_video':True},'a':{'duration':20,'has_video':True,'approved_range':[60,240]},'b':{'duration':20,'has_video':True},'directed':{'duration':20,'has_video':True,'scene_direction':{'at':0}}}
+    rows=m.cutaway_actions(r,st,assets);assert len(rows)==2
+    assert all(x['layer']['at']>=150 and x['layer']['asset'] in ('a','b') for x in rows)
+    assert rows[0]['layer']['id']=='production-2' and rows[0]['layer']['offset']==60
+    for row in rows:
+        x=row['layer'];keys=x['camera'];assert 2<=len(keys)<=8 and keys[0]['frame']==x['offset'] and keys[-1]['frame']==x['offset']+x['length']-1

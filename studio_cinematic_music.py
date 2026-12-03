@@ -1,0 +1,161 @@
+"""R22: deterministic soundtrack analysis and review-only production planning."""
+import math
+import subprocess
+from pathlib import Path
+import numpy as np
+
+RATE=16000
+HOP=160
+FPS=30
+MAX_SECONDS=600
+STYLES={'performance':(3.0,('medium','close','wide','detail')),
+        'narrative':(4.0,('wide','medium','detail','close')),
+        'abstract':(2.0,('wide','detail','medium','close'))}
+
+
+def features(samples):
+    x=np.asarray(samples,dtype=np.float32)
+    if x.ndim!=1 or not 0<len(x)<=RATE*MAX_SECONDS or not np.isfinite(x).all() or np.max(np.abs(x))>16:
+        raise ValueError('Expected bounded finite 16kHz mono soundtrack')
+    win=640;n=math.ceil(len(x)/HOP)
+    windows=np.lib.stride_tricks.sliding_window_view(np.pad(x,(win//2,win//2)),win)[::HOP][:n]
+    out=np.empty((n,4));flux=np.zeros(n);previous=None
+    for i in range(0,n,512):
+        f=windows[i:i+512];mag=np.abs(np.fft.rfft(f*np.hanning(win),axis=1))/win
+        out[i:i+len(f),0]=np.sqrt(np.mean(f*f,axis=1))
+        for j,(a,b) in enumerate(((1,10),(10,80),(80,321)),1):
+            out[i:i+len(f),j]=np.sqrt(np.sum(mag[:,a:b]**2,axis=1))
+        spec=np.log1p(mag*200)
+        delta=np.maximum(np.diff(spec,axis=0,prepend=spec[:1] if previous is None else previous),0)
+        flux[i:i+len(f)]=delta[:,1:12].mean(axis=1)*.5+delta[:,12:80].mean(axis=1)*.3+delta[:,80:].mean(axis=1)*.2
+        previous=spec[-1:]
+    return out,flux
+
+
+def rhythm(flux):
+    if len(flux)<400 or np.max(flux)<.001:return {'bpm':None,'confidence':0.,'beats':[]}
+    # Periodicity over an explicit 60–180 BPM interval. Do not invent a grid for noise.
+    centered=np.maximum(flux-np.median(flux),0);norm=float(centered@centered)
+    if norm<1e-9:return {'bpm':None,'confidence':0.,'beats':[]}
+    ac=np.array([float(centered[lag:]@centered[:-lag])/norm for lag in range(33,101)])
+    k=int(np.argmax(ac));lag=k+33;confidence=float(ac[k])
+    if confidence<.22:return {'bpm':None,'confidence':round(max(0.,confidence),3),'beats':[]}
+    phase=np.bincount(np.arange(len(centered))%lag,weights=centered,minlength=lag)
+    start=int(np.argmax(phase));beats=[]
+    for i in range(start,len(flux),lag):
+        lo=max(0,i-3);hi=min(len(flux),i+4)
+        j=lo+int(np.argmax(centered[lo:hi]));beats.append(round(j*.3))
+    return {'bpm':round(6000/lag,2),'confidence':round(confidence,3),'beats':sorted(set(beats))}
+
+
+def plan(samples,style='narrative',lyrics=()):
+    if style not in STYLES:raise ValueError('Unknown production style')
+    e,flux=features(samples);total=max(1,round(len(samples)/RATE*FPS));r=rhythm(flux)
+    if len(lyrics)>1000:raise ValueError('Too many timed lyric lines')
+    last=0;lines=[]
+    for line in lyrics:
+        if not isinstance(line,dict) or set(line)!={'start','end','text'}:raise ValueError('Invalid timed lyric line')
+        a,b,txt=line['start'],line['end'],line['text']
+        if type(a) is not int or type(b) is not int or not last<=a<b<=total or not isinstance(txt,str) or not 0<len(txt.strip())<=500:raise ValueError('Invalid lyric timing or text')
+        lines.append(dict(start=a,end=b,text=txt));last=b
+    # Compare half-second spectral/energy summaries on opposite sides of a candidate boundary.
+    db=20*np.log10(np.maximum(e,1e-5));scale=np.maximum(np.percentile(db,90,axis=0)-np.percentile(db,10,axis=0),12)
+    v=np.clip((db-np.percentile(db,10,axis=0))/scale,0,1)
+    blocks=np.array([v[i:i+50].mean(axis=0) for i in range(0,len(v),50)])
+    candidates=[]
+    for i in range(2,len(blocks)-1):
+        novelty=float(np.linalg.norm(blocks[i-2:i].mean(axis=0)-blocks[i:i+2].mean(axis=0))/2)
+        if novelty>=.30:candidates.append((novelty,i*15))
+    cuts=[0,total]
+    for strength,f in sorted(candidates,key=lambda z:(-z[0],z[1])):
+        if min(abs(f-c) for c in cuts)>=90 and len(cuts)<65:cuts.append(f)
+    cuts.sort();sections=[];signatures=[]
+    for i,(a,b) in enumerate(zip(cuts,cuts[1:])):
+        part=v[round(a/0.3):max(round(a/0.3)+1,round(b/0.3))];sig=part.mean(axis=0)
+        activity=float(sig.mean());repeat=None
+        for j,old in enumerate(signatures):
+            if j<i-1 and np.linalg.norm(sig-old)<.12:repeat=j+1;break
+        signatures.append(sig)
+        sections.append({'id':i+1,'start':a,'end':b,'activity':round(activity,3),'similar_to':repeat})
+    # Choose cut opportunities near rhythmic accents or supplied lyric boundaries.
+    base,framing=STYLES[style];shots=[]
+    anchors={f for f in r['beats'] if 0<f<total}|{l['end'] for l in lines}
+    for sec in sections:
+        a,b=sec['start'],sec['end'];p=a
+        desired=round(FPS*base*(1.25-.55*sec['activity']))
+        while p<b:
+            target=min(b,p+desired)
+            if b-target<24:target=b
+            if target<b:
+                possible=[f for f in anchors if p+24<=f<=b-24 and abs(f-target)<=12 and not any(l['start']<f<l['end'] for l in lines)]
+                if possible:target=min(possible,key=lambda f:(abs(f-target),f))
+                else:
+                    line=next((l for l in lines if l['start']<target<l['end']),None)
+                    if line and p+24<=line['end']<=b:target=line['end']
+            shots.append({'id':len(shots)+1,'section':sec['id'],'start':p,'end':target,'framing':framing[len(shots)%len(framing)],'motion':('restrained','flow','accent')[min(2,int(sec['activity']*3))], 'review_lyric_split':any(l['start']<target<l['end'] for l in lines)})
+            p=target
+    # Shared, deterministic 30fps effect controls, independent of the rendering backend.
+    pos=np.minimum(np.arange(total)*100/FPS,len(e)-1)
+    controls=np.column_stack([np.interp(pos,np.arange(len(e)),v[:,i]) for i in range(4)])
+    beat=np.zeros(total)
+    for f in r['beats']:
+        if f<total:beat[f:min(f+8,total)]=np.maximum(beat[f:min(f+8,total)],np.exp(-np.arange(min(8,total-f))/2.5))
+    # No strobe or extreme camera shake. Values are suggestions, not applied effects.
+    effects=np.round(np.column_stack((1+.035*beat+.025*controls[:,1],.15*controls[:,3],.08*controls[:,2],beat)),4)
+    return {'schema':1,'fps':FPS,'frames':total,'style':style,'rhythm':r,'sections':sections,'shots':shots,'lyrics':lines,
+            'effect_channels':['scale','glow','chromatic','beat_pulse'],'effect_frames':effects.tolist(),
+            'notice':'Estimated tempo, section similarity and shot proposals; no semantic or lyric alignment inference. No edits applied.'}
+
+
+def sequence_plan(state,assets,layer_id,style='narrative',lyrics=()):
+    layers=[x for x in state['layers'] if x['id']==layer_id and x['kind'] in ('music','stem') and x['gain']>0]
+    if len(layers)!=1:raise ValueError('Select a non-muted soundtrack layer')
+    x=layers[0];seconds=x['length']/FPS
+    if not 0<seconds<=MAX_SECONDS:raise ValueError('Select a soundtrack range of at most ten minutes')
+    p=Path(assets[x['asset']]['path']);before=p.stat()
+    if not p.is_file() or p.is_symlink():raise ValueError('Invalid soundtrack')
+    try:raw=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-ss',f"{x['offset']/FPS:.9f}",'-i',str(p.resolve()),'-t',f'{seconds:.9f}','-map','0:a:0','-vn','-ac','1','-ar',str(RATE),'-f','f32le','-'],timeout=90)
+    except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:raise ValueError('Soundtrack analysis failed') from exc
+    after=p.stat()
+    if (before.st_size,before.st_mtime_ns,before.st_ino)!=(after.st_size,after.st_mtime_ns,after.st_ino):raise ValueError('Soundtrack changed during analysis')
+    data=np.frombuffer(raw,dtype='<f4');n=round(seconds*RATE)
+    if abs(len(data)-n)>320:raise ValueError('Soundtrack source duration mismatch')
+    data=np.pad(data[:n],(0,max(0,n-len(data))))
+    result=plan(data,style,lyrics)
+    result.update(timeline_start=x['at'],source_offset=x['offset'],layer=layer_id,asset=x['asset'])
+    return result
+
+
+def cutaway_actions(result,state,assets):
+    """At most six non-overlapping, reviewable picture layers using existing media.
+    Camera keys approximate the shared scale envelope on the source frame clock.
+    """
+    occupied=[(l['at'],l['at']+l['length']) for l in state['layers'] if l['kind'] not in ('music','stem','sfx')]
+    occupied.extend((t['at']-t['half'],t['at']+t['half']) for t in state.get('transitions',[]))
+    ids={l['id'] for l in state['layers']};actions=[];used=set()
+    candidates=[]
+    for k,a in sorted(assets.items()):
+        if k=='source' or not a.get('has_video') or a.get('music') or a.get('scene_direction'):continue
+        length=math.floor(float(a['duration'])*FPS+1e-7)
+        lo,hi=a.get('approved_range',(0,length));hi=min(hi,length)
+        if 0<=lo<hi:candidates.append((k,lo,hi))
+    for s in result['shots']:
+        if len(actions)>=min(6,max(0,12-len(state['layers']))):break
+        if s['review_lyric_split']:continue
+        a=result['timeline_start']+s['start'];b=result['timeline_start']+s['end'];n=b-a
+        if n<24 or b>state['base']['frames'] or any(a<hi and b>lo for lo,hi in occupied):continue
+        choices=[(k,lo,hi) for k,lo,hi in candidates if hi-lo>=n and k not in used]
+        if not choices:continue
+        k,lo,hi=min(choices,key=lambda q:(q[2]-q[1]-n,q[0]));used.add(k)
+        ident=next((f'production-{i}' for i in range(1,100) if f'production-{i}' not in ids),None)
+        if ident is None:break
+        ids.add(ident)
+        # Preserve start/end and choose strongest separated musical pulses (8-key limit).
+        scale=np.asarray(result['effect_frames'])[s['start']:s['end'],0];marks=[0,n-1]
+        for i in sorted(range(1,n-1),key=lambda i:(-scale[i],i)):
+            if len(marks)>=8:break
+            if scale[i]>1.015 and min(abs(i-j) for j in marks)>=6:marks.append(i)
+        zoom={'wide':1.,'medium':1.045,'detail':1.1,'close':1.08}[s['framing']]
+        keys=[{'frame':lo+i,'zoom':round(float(zoom*scale[i]),4),'x':.5,'y':.5,'ease':'smooth'} for i in sorted(marks)]
+        actions.append({'op':'put','layer':{'id':ident,'kind':'visual','asset':k,'at':a,'length':n,'offset':lo,'fade':0,'camera':keys}})
+    return actions

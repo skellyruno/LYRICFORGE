@@ -19,7 +19,7 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
     subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=s=320x180:r=30:d=3','-c:v','libx264','-threads','1',str(source)],check=True)
     project={'kind':'clip_source','status':'ready','source_file':'source.mp4','title':'Cinematic QA','clip_suggestions':[{'start':0.,'end':3.,'score':.8,'title':'Scene QA','reasons':['Local test fixture']}]}
 
-    app=FastAPI();jobs={};lock=threading.Lock();executor=ThreadPoolExecutor(max_workers=1)
+    app=FastAPI();jobs={};lock=threading.Lock();executor=ThreadPoolExecutor(max_workers=1);broll=[]
     def register(*args):
         job=uuid.uuid4().hex
         with lock:jobs[job]={'id':job,'status':'rendering','stage':'preparing','progress':0}
@@ -29,7 +29,7 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             if jobs[job].get('cancel'):raise RuntimeError('Cancelled by you.')
     def failed(job,exc,started):
         with lock:jobs[job].update(status='error',stage='error',error=str(exc))
-    app.include_router(api.build_router(project_dir=lambda pid:tmp_path,read_project=lambda pid:project,broll_library=lambda:[],brand_asset=lambda k:None,probe_media=probe,register_job=register,executor=executor,jobs=jobs,job_lock=lock,fail_job=failed,check_cancel=check_cancel,sanitize_settings=lambda a:{}))
+    app.include_router(api.build_router(project_dir=lambda pid:tmp_path,read_project=lambda pid:project,broll_library=lambda:broll,brand_asset=lambda k:None,probe_media=probe,register_job=register,executor=executor,jobs=jobs,job_lock=lock,fail_job=failed,check_cancel=check_cancel,sanitize_settings=lambda a:{}))
     @app.get('/api/projects/test')
     def info():return project
     @app.get('/api/projects/test/source')
@@ -329,6 +329,30 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             assert len(state['state']['layers'])==2 and state['state']['layers'][1]['asset']==directed
             page.locator('#cineStage > summary').click()
             expect(page.locator('#stagePlay')).to_have_text('Play')
+            # R22: real soundtrack analysis, existing media, one atomic edit and undo.
+            page.locator('#seqUndo').click()
+            expect(page.locator('#seqStatus')).to_contain_text('revision 7')
+            broll.append({'name':'production-footage','path':source,'keywords':[]})
+            page.locator('#seqRefresh').click()
+            expect(page.locator('#seqStatus')).to_contain_text('revision 7')
+            page.locator('#seqCuePanel > summary').click()
+            page.locator('#seqCueTrack').select_option('score')
+            page.locator('#seqPlanReview').click()
+            expect(page.locator('#seqPlanResult')).to_contain_text('proposed shots',timeout=30000)
+            expect(page.locator('#seqPlanApply')).to_be_enabled()
+            expect(page.locator('#seqPlanSave')).to_be_enabled()
+            before=page.request.get(url+'/api/projects/test/sequence').json()
+            assert before['revision']==7 and len(before['state']['layers'])==1
+            page.locator('#seqCuePanel').screenshot(path=str(proof/'r22-production-plan.png'))
+            page.locator('#seqPlanApply').click()
+            expect(page.locator('#seqStatus')).to_contain_text('revision 8')
+            after=page.request.get(url+'/api/projects/test/sequence').json()
+            assert after['state']['layers'][0]==before['state']['layers'][0]
+            assert after['state']['layers'][1]['asset']=='production-footage'
+            assert len(after['state']['layers'][1]['camera'])>=2
+            page.locator('#seqUndo').click()
+            expect(page.locator('#seqStatus')).to_contain_text('revision 9')
+            assert page.request.get(url+'/api/projects/test/sequence').json()['state']['layers']==before['state']['layers']
             b.close()
     finally:
         server.should_exit=True;thread.join(timeout=10)

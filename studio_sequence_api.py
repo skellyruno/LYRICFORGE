@@ -38,6 +38,12 @@ class Request(BaseModel):
     encoder:str=Field(default='auto',pattern=r'^(auto|cpu|gpu)$')
     format:str=Field(default='720p',pattern=r'^(720p|1080p|2160p|portrait|square)$')
 
+class ProductionPlanRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    music_layer:str=Field(min_length=1,max_length=40)
+    style:str=Field(default='narrative',pattern=r'^(performance|narrative|abstract)$')
+    lyrics:list[dict]=Field(default_factory=list,max_length=1000)
+
 class ScenePreviewRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
     scene:dict
@@ -129,6 +135,19 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             store.snapshot(body.revision)
             return {**result,'revision':body.revision}
         return respond(f)
+    @router.post('/production-plan')
+    def production_plan(pid:str,body:ProductionPlanRequest):
+        def f():
+            from studio_cinematic_music import sequence_plan,cutaway_actions
+            _,_,a,store=context(pid);state=store.snapshot(body.revision)
+            result=sequence_plan(state,a,body.music_layer,body.style,body.lyrics)
+            actions=cutaway_actions(result,state,a)
+            action={'op':'batch','actions':actions} if actions else None
+            if action:seq.apply(state,action,a)
+            store.snapshot(body.revision)
+            return {**result,'revision':body.revision,'action':action}
+        return respond(f)
+
     @router.post('/cue-review')
     def cue_review(pid:str,body:Request):
         def f():
