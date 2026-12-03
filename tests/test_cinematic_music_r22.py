@@ -53,3 +53,22 @@ def test_safe_cutaway_batch():
     assert rows[0]['layer']['id']=='production-2' and rows[0]['layer']['offset']==60
     for row in rows:
         x=row['layer'];keys=x['camera'];assert 2<=len(keys)<=8 and keys[0]['frame']==x['offset'] and keys[-1]['frame']==x['offset']+x['length']-1
+
+
+@pytest.mark.parametrize('bpm',[60,72,90,100,110,120,128,140,150,160,175,180])
+def test_fractional_tempo(bpm):
+    x=np.zeros(16*16000,dtype=np.float32);t=np.arange(800)/16000
+    for s in np.arange(.2,15.9,60/bpm):
+        i=int(s*16000);x[i:i+800]+=.8*np.sin(2*np.pi*95*t)*np.exp(-60*t)
+    r=m.plan(x)['rhythm'];assert r['bpm']==pytest.approx(bpm,abs=.3)
+
+
+@pytest.mark.parametrize('bpm',[175,180])
+def test_long_phase_and_silent_tail(bpm):
+    x=np.zeros(180*16000,dtype=np.float32);t=np.arange(800)/16000
+    starts=np.arange(.2,170,60/bpm)
+    for s in starts:
+        i=int(s*16000);x[i:i+800]+=.8*np.sin(2*np.pi*95*t)*np.exp(-60*t)
+    r=m.plan(x)['rhythm'];assert len(r['beats'])==len(starts)
+    assert max(abs(f/30-s) for f,s in zip(r['beats'],starts))<.05
+    assert max(r['beats'])<170*30

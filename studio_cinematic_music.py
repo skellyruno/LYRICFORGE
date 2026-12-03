@@ -35,22 +35,43 @@ def features(samples):
 def rhythm(flux):
     if len(flux)<400 or np.max(flux)<.001:return {'bpm':None,'confidence':0.,'beats':[]}
     # Periodicity over an explicit 60–180 BPM interval. Do not invent a grid for noise.
-    centered=np.maximum(flux-np.median(flux),0);norm=float(centered@centered)
+    centered=np.maximum(flux-np.median(flux),0)
+    smooth=np.convolve(centered,[.08,.22,.4,.22,.08],mode='same')
+    norm=float(smooth@smooth)
     if norm<1e-9:return {'bpm':None,'confidence':0.,'beats':[]}
-    ac=np.array([float(centered[lag:]@centered[:-lag])/norm for lag in range(33,101)])
-    k=int(np.argmax(ac));lag=k+33;confidence=float(ac[k])
+    # Interpolate the period rather than rounding a 160 BPM beat to 37 or 38 hops.
+    ac=np.array([float(smooth[lag:]@smooth[:-lag])/norm for lag in range(32,102)])
+    peaks=[]
+    for i in range(1,len(ac)-1):
+        if ac[i]<max(ac[i-1],ac[i+1]):continue
+        den=ac[i-1]-2*ac[i]+ac[i+1]
+        delta=float(np.clip(.5*(ac[i-1]-ac[i+1])/den,-.5,.5)) if den<-1e-12 else 0.
+        lag=i+32+delta
+        if 33<=lag<=100.5:peaks.append((lag,float(ac[i]-.25*(ac[i-1]-ac[i+1])*delta)))
+    if not peaks:return {'bpm':None,'confidence':0.,'beats':[]}
+    best=max(s for _,s in peaks)
+    # Prefer the fundamental short period when integer multiples are nearly tied.
+    lag,confidence=min((p for p in peaks if p[1]>=best*.94),key=lambda p:p[0])
     if confidence<.22:return {'bpm':None,'confidence':round(max(0.,confidence),3),'beats':[]}
-    phase=np.bincount(np.arange(len(centered))%lag,weights=centered,minlength=lag)
-    start=int(np.argmax(phase));beats=[]
-    for i in range(start,len(flux),lag):
-        lo=max(0,i-3);hi=min(len(flux),i+4)
-        j=lo+int(np.argmax(centered[lo:hi]));beats.append(round(j*.3))
+    beats=[];threshold=max(.001,float(np.percentile(centered,99))*.08)
+    # Re-anchor every eight seconds to prevent tiny tempo errors from accumulating.
+    for begin in range(0,len(flux),800):
+        end=min(len(flux),begin+800);idx=np.arange(max(0,begin-100),min(len(flux),end+100))
+        phase=np.bincount(np.rint(idx%lag).astype(int),weights=centered[idx],minlength=math.ceil(lag)+1)
+        start=float(np.argmax(phase));first=math.floor((begin-start)/lag)
+        for i in np.arange(start+first*lag,end+lag,lag):
+            j0=round(i);lo=max(begin,j0-5);hi=min(end,j0+6)
+            if lo>=hi:continue
+            j=lo+int(np.argmax(centered[lo:hi]))
+            if centered[j]<threshold:continue
+            f=round(j*.3)
+            if not beats or f-beats[-1]>=lag*.15:beats.append(f)
     return {'bpm':round(6000/lag,2),'confidence':round(confidence,3),'beats':sorted(set(beats))}
 
 
 def plan(samples,style='narrative',lyrics=()):
     if style not in STYLES:raise ValueError('Unknown production style')
-    e,flux=features(samples);total=max(1,round(len(samples)/RATE*FPS));r=rhythm(flux)
+    e,flux=features(samples);total=max(1,round(len(samples)/RATE*FPS));r=rhythm(flux);r['beats']=[f for f in r['beats'] if f<total]
     if len(lyrics)>1000:raise ValueError('Too many timed lyric lines')
     last=0;lines=[]
     for line in lyrics:

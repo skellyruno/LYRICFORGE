@@ -19,6 +19,7 @@ on:
       - 'static/cinematic-lab.*'
       - 'static/cinematic-stage.*'
       - 'static/autoclip.js'
+      - 'static/autoclip.css'
       - 'static/index.html'
       - 'tests/test_cinematic_consolidation_r13.py'
       - 'tests/test_scene_preview_r15.py'

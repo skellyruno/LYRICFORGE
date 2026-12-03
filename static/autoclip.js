@@ -1034,10 +1034,10 @@ async function seqPlanReview(){
  if(!seqState||seqBusy||studio.busy)return;const id=studio.id,epoch=seqEpoch,revision=seqState.revision,music_layer=$('seqCueTrack').value,style=$('seqPlanStyle').value,root=$('seqPlanResult');if(!music_layer)return;
  seqPlanClear();seqBusy=true;seqDraw();root.textContent='Analyzing soundtrack and proposing shots…';
  try{const data=await post('/api/projects/'+id+'/sequence/production-plan',{revision,music_layer,style});if(id!==studio.id||epoch!==seqEpoch||revision!==seqState?.revision)return;
- seqProductionPlan={id,epoch,data};root.textContent=(data.rhythm.bpm?data.rhythm.bpm+' BPM estimate':'Tempo uncertain')+' · '+data.sections.length+' sections · '+data.shots.length+' proposed shots · '+(data.action?.actions.length||0)+' available cutaways';
- for(const s of data.shots.slice(0,24)){const line=document.createElement('div');line.textContent=seqSecs(s.start+data.timeline_start)+'–'+seqSecs(s.end+data.timeline_start)+'s · '+s.framing+' · '+s.motion+(s.review_lyric_split?' · Review lyric split':'');root.append(line);}
+ seqProductionPlan={id,epoch,data};const summary=document.createElement('strong');summary.textContent=(data.rhythm.bpm?data.rhythm.bpm+' BPM estimate':'Tempo uncertain')+' · '+data.sections.length+' sections · '+data.shots.length+' proposed shots · '+(data.action?.actions.length||0)+' available cutaways';root.replaceChildren(summary);
+ for(const s of data.shots.slice(0,24)){const line=document.createElement('div');line.className='production-shot';line.textContent=seqSecs(s.start+data.timeline_start)+'–'+seqSecs(s.end+data.timeline_start)+'s · '+s.framing+' · '+s.motion+(s.review_lyric_split?' · Review lyric split':'');root.append(line);}
  if(data.shots.length>24){const more=document.createElement('div');more.textContent='Export JSON for all shots and effect curves.';root.append(more);}
- for(const a of data.action?.actions||[]){const line=document.createElement('div');line.textContent='Available cutaway: '+a.layer.asset+' at '+seqSecs(a.layer.at)+'s';root.append(line);}
+ for(const a of data.action?.actions||[]){const line=document.createElement('div');line.className='production-take';line.textContent='Available cutaway: '+a.layer.asset+' at '+seqSecs(a.layer.at)+'s · '+a.layer.camera.length+' camera keys';root.append(line);}
  }catch(e){if(epoch===seqEpoch)root.textContent=e.message||String(e);}finally{seqBusy=false;if(epoch===seqEpoch)seqDraw();}
 }
 on('seqPlanReview','click',seqPlanReview);on('seqPlanStyle','change',seqPlanClear);on('seqCueTrack','change',seqPlanClear);

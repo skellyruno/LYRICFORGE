@@ -332,7 +332,9 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             # R22: real soundtrack analysis, existing media, one atomic edit and undo.
             page.locator('#seqUndo').click()
             expect(page.locator('#seqStatus')).to_contain_text('revision 7')
-            broll.append({'name':'production-footage','path':source,'keywords':[]})
+            footage=tmp_path/'production-footage.mp4'
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=s=320x180:r=30:d=3','-vf','hue=h=115','-c:v','libx264','-threads','1',str(footage)],check=True)
+            broll.append({'name':'production-footage','path':footage,'keywords':[]})
             page.locator('#seqRefresh').click()
             expect(page.locator('#seqStatus')).to_contain_text('revision 7')
             page.locator('#seqCuePanel > summary').click()
@@ -344,12 +346,33 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             before=page.request.get(url+'/api/projects/test/sequence').json()
             assert before['revision']==7 and len(before['state']['layers'])==1
             page.locator('#seqCuePanel').screenshot(path=str(proof/'r22-production-plan.png'))
+            assert page.locator('#seqCuePanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            page.set_viewport_size({'width':1280,'height':900})
+            page.locator('#seqCuePanel').screenshot(path=str(proof/'r22-production-plan-wide.png'))
+            assert page.locator('#seqCuePanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
             page.locator('#seqPlanApply').click()
             expect(page.locator('#seqStatus')).to_contain_text('revision 8')
             after=page.request.get(url+'/api/projects/test/sequence').json()
             assert after['state']['layers'][0]==before['state']['layers'][0]
             assert after['state']['layers'][1]['asset']=='production-footage'
             assert len(after['state']['layers'][1]['camera'])>=2
+            result=page.request.post(url+'/api/projects/test/sequence/render',data={'revision':8,'format':'720p','encoder':'cpu'})
+            assert result.ok,result.text()
+            jobid=result.json()['job_id'];deadline=time.monotonic()+120
+            while time.monotonic()<deadline:
+                job=page.request.get(url+'/api/jobs/'+jobid).json()
+                if job['status'] in ('done','error','cancelled'):break
+                time.sleep(.2)
+            assert job['status']=='done',job
+            movie=page.request.get(url+job['outputs']['video'])
+            assert movie.ok
+            dest=proof/'r22-production-edit.mp4';dest.write_bytes(movie.body())
+            meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dest)]))
+            assert any(s['codec_type']=='audio' for s in meta['streams'])
+            assert any(s['codec_type']=='video' and int(s['nb_frames'])==90 for s in meta['streams'])
+            def image_at(path):
+                return np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-ss','1','-i',str(path),'-frames:v','1','-vf','scale=320:180','-f','rawvideo','-pix_fmt','rgb24','-']),dtype=np.uint8)
+            assert np.abs(image_at(dest).astype(float)-image_at(source)).mean()>10
             page.locator('#seqUndo').click()
             expect(page.locator('#seqStatus')).to_contain_text('revision 9')
             assert page.request.get(url+'/api/projects/test/sequence').json()['state']['layers']==before['state']['layers']
