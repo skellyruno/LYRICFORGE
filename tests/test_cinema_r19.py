@@ -38,7 +38,7 @@ def test_clock_and_blend():
     assert c.shutter_times(0,60,1,1,1)==(0.,)
     assert min(c.shutter_times(0,60,1,8,1))==0
     a=np.zeros((2,2,3),np.uint8);b=np.full_like(a,255)
-    assert np.all(c.blend([a,b])==188)
+    assert np.all(c.blend([a,b])==186)
     assert np.array_equal(c.blend([b,b]),b)
     with pytest.raises(ValueError):c.shutter_times(0,60,1,3,.5)
     with pytest.raises(ValueError):c.blend([a,b[:1]])
@@ -61,7 +61,7 @@ def test_real_60fps_shutter(tmp_path):
         result=c.native_export(s,path,backend,width=640,height=360,fps=60,samples=samples,timeout=150)
         assert result['frames']==60 and result['fps']==60
     def frame(path):
-        return np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-ss','.5','-i',str(path),'-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-']),dtype=np.uint8).reshape(360,640,3)
+        return np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-ss','0.5','-i',str(path),'-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-']),dtype=np.uint8).reshape(360,640,3)
     x,y=frame(a),frame(b)
     assert x.std()>4 and y.std()>4 and np.any(x!=y)
     with pytest.raises(FileExistsError):c.native_export(s,a,backend)

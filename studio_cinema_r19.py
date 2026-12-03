@@ -2,6 +2,7 @@
 No changes to saved scene schemas, existing takes or ordinary preview/export.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
@@ -17,7 +18,7 @@ import numpy as np
 def audio_map(samples, rate=16000):
     """Mix or isolated-stem spectral bands, 100 Hz clock; no instrument claims."""
     x = np.asarray(samples, dtype=np.float32)
-    if type(rate) is not int or rate != 16000 or x.ndim != 1 or not 0 < len(x) <= rate*180 or not np.isfinite(x).all():
+    if type(rate) is not int or rate != 16000 or x.ndim != 1 or not 0 < len(x) <= rate*180 or not np.isfinite(x).all() or np.max(np.abs(x)) > 16:
         raise ValueError('Expected finite mono 16 kHz audio, up to 180 seconds')
     hop, win = 160, 640
     frames = np.lib.stride_tricks.sliding_window_view(np.pad(x, (win//2, win//2)), win)[::hop][:math.ceil(len(x)/hop)]
@@ -54,14 +55,14 @@ def audio_map(samples, rate=16000):
 
 
 def shutter_times(frame, fps, duration, samples, shutter):
-    if type(frame) is not int or frame < 0 or fps not in (24,30,60) or not math.isfinite(duration) or duration <= 0 or frame/fps >= duration or type(samples) is not int or samples not in (1,2,4,8) or not math.isfinite(shutter) or not 0 <= shutter <= 1:
+    if type(frame) is not int or frame < 0 or type(fps) is not int or fps not in (24,30,60) or not math.isfinite(duration) or duration <= 0 or frame/fps >= duration or type(samples) is not int or samples not in (1,2,4,8) or not math.isfinite(shutter) or not 0 <= shutter <= 1:
         raise ValueError('Invalid temporal clock')
     return tuple(max(0.,min(duration,(frame+shutter*((j+.5)/samples-.5))/fps)) for j in range(samples))
 
 
-# Average display-encoded native output in linear light, not byte space.
+# R18 shader applies gamma 1/2.2 after tone mapping; undo that exact curve.
 _v = np.arange(256, dtype=np.float32)/255
-_LUT = np.where(_v <= .04045, _v/12.92, ((_v+.055)/1.055)**2.4)
+_LUT = _v**2.2
 
 
 def blend(frames):
@@ -72,13 +73,13 @@ def blend(frames):
     total = np.zeros(frames[0].shape, dtype=np.float32)
     for f in frames: total += _LUT[f]
     total /= len(frames)
-    encoded = np.where(total <= .0031308, total*12.92, 1.055*total**(1/2.4)-.055)
+    encoded = total**(1/2.2)
     return np.rint(np.clip(encoded,0,1)*255).astype(np.uint8)
 
 
 def native_export(scene, output, backend, *, width=640, height=360, fps=60, samples=4, shutter=.5, timeout=600):
     """R18 editable stage, sampled at sub-frame times, fixed sampling only.
-    Chunked raw frames, temporary disk cap, strict clocks, no overwrite.
+    Chunked raw frames streamed to encoder, strict clocks, no overwrite.
     """
     import studio_stage_scene as stage
     import studio_scene_kit as kit
@@ -88,8 +89,8 @@ def native_export(scene, output, backend, *, width=640, height=360, fps=60, samp
     duration = scene['frames']/scene['fps']; count = round(duration*fps)
     shutter_times(0,fps,duration,samples,shutter)
     size = width*height*3
-    if count*size > 1024**3 or count*width*height*samples > kit.MAX_PIXELS:
-        raise ValueError('Cinema export exceeds disk or sample-pixel budget')
+    if count*width*height > kit.MAX_PIXELS or count*width*height*samples > 4*kit.MAX_PIXELS:
+        raise ValueError('Cinema export exceeds output or sample-pixel budget')
     output=Path(output); backend=Path(backend).resolve(strict=True)
     if output.exists() or output.is_symlink(): raise FileExistsError(output)
     if not stage.supported(backend): raise ValueError('R18 native backend required')
@@ -102,17 +103,27 @@ def native_export(scene, output, backend, *, width=640, height=360, fps=60, samp
     # Each render invocation emits at most 64 MiB, except one UHD sample group.
     chunk=max(1,min(1800//samples,64*1024**2//(size*samples)))
     with tempfile.TemporaryDirectory(prefix='.cinema-',dir=output.parent) as temp:
-        root=Path(temp); raw=root/'rgb.raw'; video=root/'take.mp4'
-        with raw.open('wb') as stream:
-            for start in range(0,count,chunk):
-                end=min(count,start+chunk)
-                times=[t for f in range(start,end) for t in shutter_times(f,fps,duration,samples,shutter)]
-                payload=b''.join(struct.pack('=109f',*stage.time_values(scene,t)) for t in times)
-                result=subprocess.run([str(backend),str(kit.ROOT/'stage.frag'),str(width),str(height),str(len(times)),'stage-v1'],input=payload,capture_output=True,timeout=remaining(),check=True)
-                if len(result.stdout)!=len(times)*size: raise RuntimeError('Native frame size mismatch')
-                frames=np.frombuffer(result.stdout,dtype=np.uint8).reshape(-1,height,width,3)
-                for i in range(0,len(frames),samples): stream.write(blend(list(frames[i:i+samples])).tobytes())
-        subprocess.run(['ffmpeg','-v','error','-nostdin','-f','rawvideo','-pixel_format','rgb24','-video_size',f'{width}x{height}','-framerate',str(fps),'-i',str(raw),'-an','-c:v','libx264','-threads','1','-preset','fast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart',str(video)],check=True,timeout=remaining())
+        root=Path(temp); video=root/'take.mp4'
+        with (root/'encoder.log').open('w+b') as log, ThreadPoolExecutor(max_workers=1) as writer:
+            encoder=subprocess.Popen(['ffmpeg','-v','error','-nostdin','-f','rawvideo','-pixel_format','rgb24','-video_size',f'{width}x{height}','-framerate',str(fps),'-i','-','-an','-c:v','libx264','-threads','1','-preset','fast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart',str(video)],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=log)
+            try:
+                for start in range(0,count,chunk):
+                    end=min(count,start+chunk)
+                    times=[t for f in range(start,end) for t in shutter_times(f,fps,duration,samples,shutter)]
+                    payload=b''.join(struct.pack('=109f',*stage.time_values(scene,t)) for t in times)
+                    result=subprocess.run([str(backend),str(kit.ROOT/'stage.frag'),str(width),str(height),str(len(times)),'stage-v1'],input=payload,capture_output=True,timeout=remaining(),check=True)
+                    if len(result.stdout)!=len(times)*size: raise RuntimeError('Native frame size mismatch')
+                    frames=np.frombuffer(result.stdout,dtype=np.uint8).reshape(-1,height,width,3)
+                    for i in range(0,len(frames),samples):
+                        data=blend(list(frames[i:i+samples])).tobytes()
+                        if writer.submit(encoder.stdin.write,data).result(timeout=remaining())!=size:
+                            raise RuntimeError('Incomplete encoder write')
+                writer.submit(encoder.stdin.close).result(timeout=remaining())
+                if encoder.wait(timeout=remaining()):
+                    log.seek(0); raise RuntimeError('Cinema encoder failed: '+log.read(2000).decode(errors='replace'))
+            finally:
+                if encoder.poll() is None: encoder.kill(); encoder.wait()
+                if not encoder.stdin.closed: encoder.stdin.close()
         info=json.loads(subprocess.check_output(['ffprobe','-v','error','-count_frames','-select_streams','v:0','-show_entries','stream=width,height,nb_read_frames,avg_frame_rate,duration','-of','json',str(video)],timeout=remaining()))['streams'][0]
         if (info['width'],info['height'],int(info['nb_read_frames']),info['avg_frame_rate'])!=(width,height,count,f'{fps}/1') or abs(float(info['duration'])-count/fps)>.001:
             raise RuntimeError('Cinema export clock mismatch')
