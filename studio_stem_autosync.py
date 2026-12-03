@@ -1,0 +1,51 @@
+"""Reuse the verified scratch-audio matcher to propose camera offsets.
+No waveform stretching, picture retiming, stem separation or lip-sync inference.
+"""
+import math
+from pathlib import Path
+import subprocess
+import numpy as np
+import studio_mv_alignment as alignment
+from studio_stem_direction import check_range, fingerprint
+
+
+def decode(asset, offset, frames):
+    version=fingerprint(asset);path=Path(asset['path']).resolve();rate=alignment.RATE
+    try:
+        raw=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-ss',f'{offset/30:.9f}','-i',str(path),'-t',f'{frames/30:.9f}','-map','0:a:0','-vn','-ac','1','-ar',str(rate),'-f','f32le','-'],timeout=90)
+    except (subprocess.SubprocessError,OSError) as exc:raise ValueError('Cannot decode scratch audio') from exc
+    pcm=np.frombuffer(raw,dtype='<f4');expected=round(frames*rate/30)
+    if abs(len(pcm)-expected)>round(rate*.02) or not np.isfinite(pcm).all() or fingerprint(asset)!=version:raise ValueError('Scratch audio changed or has incomplete coverage')
+    return np.pad(pcm[:expected],(0,max(0,expected-len(pcm))))
+
+
+def suggest(state,assets,mix_layer,cameras,*,cancel=lambda:None,progress=lambda n:None):
+    tracks=[x for x in state['layers'] if x['id']==mix_layer and x['kind'] in ('music','stem') and x['gain']>0]
+    if len(tracks)!=1:raise ValueError('Choose an audible reference mix')
+    mix=tracks[0];n=mix['length']
+    if not 180<=n<=14400:raise ValueError('Scratch synchronization needs a 6-second to 8-minute mix excerpt')
+    if not isinstance(cameras,list) or not 1<=len(cameras)<=6 or any(not isinstance(x,str) for x in cameras) or len(set(cameras))!=len(cameras):raise ValueError('Choose distinct camera sources')
+    a=check_range(assets,mix['asset'],'has_audio',mix['offset'],n);version=fingerprint(a)
+    cancel();query=alignment.features(decode(a,mix['offset'],n));out=[]
+    progress(10)
+    for i,key in enumerate(cameras):
+        cancel()
+        row={'camera':key,'offset':None}
+        try:
+            cam=assets[key]
+            if key=='source' or not cam.get('has_video') or not cam.get('has_audio') or cam.get('scene_direction') or cam.get('music'):raise ValueError('Camera needs recorded scratch audio')
+            camera_version=fingerprint(cam);clock=alignment.media_clock(Path(cam['path']).resolve())
+            if clock is None:raise ValueError('Camera audio/video clock not supported')
+            total=math.floor(clock*30+1e-7);lo,hi=cam.get('approved_range',(0,total));hi=min(hi,total)
+            if not 0<=lo<hi or hi-lo<n:raise ValueError('Camera lacks approved full mix coverage')
+            candidate=alignment.align(alignment.features(decode(cam,lo,hi-lo)),query)
+            if candidate is None:raise ValueError('Scratch match ambiguous or weak')
+            offset=lo+round(candidate['offset']*30)
+            if offset<lo or offset+n>hi:raise ValueError('Aligned excerpt exceeds camera range')
+            check_range(assets,key,'has_video',offset,n)
+            if fingerprint(cam)!=camera_version:raise ValueError('Camera changed during match')
+            row.update(offset=offset,score=candidate['score'],margin=candidate['margin'],resolution_ms=round(candidate['resolution']*1000,2),version=camera_version)
+        except (ValueError,KeyError,OSError) as exc:row['reason']=str(exc)[:200]
+        out.append(row);cancel();progress(round(10+90*(i+1)/len(cameras)))
+    if fingerprint(a)!=version:raise ValueError('Mix changed during scratch alignment')
+    return {'mix_layer':mix_layer,'frames':n,'mix_asset':mix['asset'],'mix_version':version,'results':out,'notice':'Estimated from matching recorded scratch audio; not visual lip-sync or drift correction. Review offsets before editing.'}

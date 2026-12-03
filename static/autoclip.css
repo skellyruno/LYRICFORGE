@@ -278,3 +278,13 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 #seqScoutPanel .scout-candidate button{margin:0;font-size:11px;padding:5px 8px}
 #seqScoutPanel img{width:100%;max-width:384px;max-height:216px;object-fit:contain;margin:6px 0;border-radius:6px}
 @media(max-width:650px){#seqScoutPanel .scout-candidate{grid-template-columns:repeat(2,minmax(0,1fr))}#seqScoutPanel .scout-candidate span{grid-column:1/-1}}
+
+/* Keep measured evidence alongside its candidate controls on wide displays. */
+#seqScoutPanel .scout-evidence{display:grid;gap:12px;align-items:start;grid-template-columns:minmax(0,1fr)}
+#seqScoutPanel .scout-evidence:has(img:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,384px)}
+#seqScoutPanel .scout-candidate{grid-template-columns:repeat(2,minmax(0,auto));justify-content:start;gap:7px}
+#seqScoutPanel .scout-candidate span{grid-column:1/-1}
+#seqScoutPanel .scout-evidence img{margin:0;justify-self:end}
+#seqStemAlignStatus{flex:1;min-width:180px;line-height:1.5;overflow-wrap:anywhere}
+#seqStemAlignStatus:not(:empty){padding:6px 0}
+@media(max-width:760px){#seqScoutPanel .scout-evidence:has(img:not([hidden])){grid-template-columns:minmax(0,1fr)}#seqScoutPanel .scout-evidence img{justify-self:start}}

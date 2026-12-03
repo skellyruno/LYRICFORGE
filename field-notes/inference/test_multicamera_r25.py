@@ -171,7 +171,7 @@ def test_multicamera_caption_workflow(tmp_path):
                     page.locator('#seqBoardPanel > summary').click();page.locator('#seqBoardLoad').click()
                     expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision 3')
                     page.locator('#seqBoardShotsTab').click()
-                    page.locator('.board-generation > summary').click()
+                    page.locator('#seqBlenderPanel > summary').click()
                     page.locator('#seqBlenderTemplate').select_option('performance')
                     expect(page.locator('#seqBlenderGenerate')).to_be_enabled()
                     page.locator('#seqBlenderGenerate').click()
@@ -186,13 +186,47 @@ def test_multicamera_caption_workflow(tmp_path):
                     meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dest)]))
                     assert len(meta['streams'])==1 and int(meta['streams'][0]['nb_frames'])==24
                     page.wait_for_function("document.querySelector('#seqBlenderVideo').videoWidth>0")
-                    page.locator('.board-generation').screenshot(path=str(proof/'r26-blender-provider-wide.png'))
+                    page.locator('#seqBlenderPanel').screenshot(path=str(proof/'r26-blender-provider-wide.png'))
                     page.set_viewport_size({'width':860,'height':720})
-                    page.locator('.board-generation').screenshot(path=str(proof/'r26-blender-provider-compact.png'))
+                    page.locator('#seqBlenderPanel').screenshot(path=str(proof/'r26-blender-provider-compact.png'))
                 finally:
                     for key,value in old_env.items():
                         if value is None:os.environ.pop(key,None)
                         else:os.environ[key]=value
+            # The existing alignment engine must recover real camera scratch offsets.
+            rng=np.random.default_rng(19);sr=11025;x=np.zeros(8*sr)
+            for i in range(64):
+                start=round(i*.125*sr);n=min(len(x)-start,round(.11*sr));u=np.arange(n)/sr
+                x[start:start+n]+=.4*np.sin(2*np.pi*rng.uniform(80,3000)*u)*np.exp(-18*u)
+            def sync_wav(path,samples):
+                with wave.open(str(path),'wb') as f:
+                    f.setparams((1,2,sr,len(samples),'NONE','not compressed'));f.writeframes((np.clip(samples,-1,1)*32767).astype('<i2').tobytes())
+            path=tmp_path/'sync-mix.wav';sync_wav(path,x);broll.append({'name':'sync-mix','path':path,'keywords':['soundtrack']})
+            for key,delay in [('scratch-a',1.4),('scratch-b',2.3)]:
+                samples=np.r_[np.zeros(round(delay*sr)),x*.6,np.zeros(round((4-delay)*sr))]
+                samples+=rng.normal(0,.0005,len(samples));audio=tmp_path/(key+'.wav');sync_wav(audio,samples)
+                video=tmp_path/(key+'.mp4')
+                subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=s=160x90:r=30:d=12','-i',str(audio),'-c:v','libx264','-threads','1','-c:a','aac','-b:a','96k','-shortest',str(video)],check=True)
+                broll.append({'name':key,'path':video,'keywords':[]})
+            r=page.request.post(endpoint+'/edit',data={'revision':3,'action':{'op':'put','layer':{'id':'score','kind':'music','asset':'sync-mix','at':0,'length':240,'offset':0,'gain':1,'duck':False}}})
+            assert r.ok,r.text()
+            page.locator('#seqRefresh').click();expect(page.locator('#seqStatus')).to_contain_text('revision 4')
+            page.locator('#seqStemPanel').evaluate('(e)=>e.open=true')
+            page.locator('#seqStemMix').select_option('score')
+            for i,key in enumerate(['scratch-a','scratch-b']):
+                row=page.locator('#seqStemPairs .stem-pair').nth(i)
+                row.locator('.stem-camera').select_option(key);row.locator('.stem-camera-offset').fill('0')
+            page.locator('#seqStemAlign').click()
+            expect(page.locator('#seqStemAlignStatus')).to_contain_text('2 camera offsets filled',timeout=90000)
+            for i,target in enumerate([1.4,2.3]):
+                assert abs(float(page.locator('#seqStemPairs .stem-pair').nth(i).locator('.stem-camera-offset').input_value())-target)<.034
+            assert page.request.get(endpoint).json()['revision']==4
+            for width,name in [(1280,'wide'),(860,'compact')]:
+                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                page.locator('#seqStemPanel').screenshot(path=str(proof/f'r28-scratch-alignment-{name}.png'))
+                assert page.locator('#seqStemPanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            page.locator('#seqUndo').click();expect(page.locator('#seqStatus')).to_contain_text('revision 5')
+            assert page.request.get(endpoint).json()['state']==before
             browser.close()
     finally:
         server.should_exit=True;thread.join(timeout=10)

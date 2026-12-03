@@ -67,11 +67,17 @@ class ProductionBoardRequest(BaseModel):
     board_revision:int=Field(ge=0,strict=True)
     command:dict
 
+class StemSyncRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    mix_layer:str=Field(min_length=1,max_length=40)
+    cameras:list[str]=Field(min_length=1,max_length=6)
+
 class StemPlanRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
     mix_layer:str=Field(min_length=1,max_length=40)
     pairs:list[dict]=Field(min_length=2,max_length=6)
     min_beats:int=Field(default=4,ge=1,le=16,strict=True)
+    sync_versions:dict[str,str]=Field(default_factory=dict,max_length=7)
 
 class ProductionPlanRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
@@ -223,12 +229,38 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             return Response(png,media_type='image/png',headers={'Cache-Control':'no-store'})
         return respond(f)
 
+    @router.post('/stem-sync')
+    def stem_sync(pid:str,body:StemSyncRequest):
+        def f():
+            from studio_stem_autosync import suggest
+            from studio_stem_direction import fingerprint
+            root,data,a,store=context(pid);state=store.snapshot(body.revision)
+            job=register_job(pid,'cinematic_scene',sanitize_settings(data.get('settings') or {}))
+            def worker():
+                started=time.monotonic()
+                try:
+                    def report(n):
+                        with job_lock:jobs[job].update(stage='scratch_audio_alignment',progress=min(99,n))
+                    result=suggest(state,a,body.mix_layer,body.cameras,cancel=lambda:check_cancel(job),progress=report)
+                    check_cancel(job)
+                    _,_,current,latest=context(pid);latest.snapshot(body.revision)
+                    if fingerprint(current[result['mix_asset']])!=result['mix_version']:raise ValueError('Reference mix changed; synchronize again')
+                    for row in result['results']:
+                        if row['offset'] is not None and fingerprint(current[row['camera']])!=row['version']:raise ValueError('Camera changed; synchronize again')
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={**result,'revision':body.revision})
+                except Exception as exc:fail_job(job,exc,started)
+            try:executor.submit(worker)
+            except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start scratch alignment') from exc
+            return {'job_id':job}
+        return respond(f)
+
     @router.post('/stem-plan')
     def stem_plan(pid:str,body:StemPlanRequest):
         def f():
             from studio_stem_direction import plan
             _,_,a,store=context(pid);state=store.snapshot(body.revision)
             result=plan(state,a,body.mix_layer,body.pairs,body.min_beats)
+            if any(result['action']['versions'].get(k)!=v for k,v in body.sync_versions.items()):raise ValueError('Synchronized media changed; align again or enter manual offsets')
             seq.apply(state,result['action'],a)
             store.snapshot(body.revision)
             return {**result,'revision':body.revision}

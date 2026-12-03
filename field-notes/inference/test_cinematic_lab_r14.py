@@ -438,7 +438,7 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             page.locator('#seqScoutPanel').screenshot(path=str(proof/'r27-scout-compact.png'))
             page.set_viewport_size({'width':1280,'height':900})
             page.locator('#seqScoutRun').click()
-            expect(page.locator('#seqScoutStatus')).to_contain_text('1 cache hits',timeout=90000)
+            expect(page.locator('#seqScoutStatus')).to_contain_text('1 cache hit',timeout=90000)
             page.locator('#seqScoutResults').get_by_role('button',name='Register take').first.click()
             expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision 6',timeout=30000)
             page.locator('#seqScoutPanel > summary').click()
