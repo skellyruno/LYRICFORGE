@@ -27,3 +27,21 @@ extends to actual music upload fixture, render, compact/wide screenshots and exp
 timeline placement. These are authored tests, not proof until executed.
 No neural model or Blender execution, sustained UHD60 or physical Windows GPU verification
 in this pass. Quick4 archive not recovered. Keep draft until actual CI and visual review.
+
+## Runtime and visual review
+The corrected implementation at 79e15ea745bc793f43464bda332c47aa86a3ccc2 passed the native renderer and actual
+Chromium browser end-to-end workflow, after fixing an API source-write syntax
+defect and a shadowed Python time module. The final controls move timeline start
+ahead of the render action, display a context-aware action label, and capture
+a decoded frame rather than a loading spinner. Re-run exact final CI.
+Recovered Quick4 November 26 and December 1 source cache archives and Blender
+4.5.17 LTS archive from Library; verified SHA-256 against recovery records.
+Blender now executes locally, but is not yet a direct editor render backend.
+The original procedural Blender asset is in tools/blender/crypt_relic.py;
+it was executed on CPU Cycles at 960x540, 24 samples, final frame 36 in
+20.92 seconds (106 scene objects, 96-frame authored animation at 24fps).
+Three actual renders reviewed: widened the camera, reduced eye glare,
+unified cranium/jaw surfaces and removed detached face geometry. Still a
+stylized prop, not a production character rig. No imported media or models.
+Use the existing footage import after rendering a Blender clip separately.
+No claim of a full 96-frame render, shader parity, or physical GPU validation.

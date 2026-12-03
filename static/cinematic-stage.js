@@ -58,7 +58,8 @@ const layers=(c?.layers||[]).filter(x=>['music','stem'].includes(x.kind)&&x.gain
 music.replaceChildren(new Option('None — ordinary stage',''),...layers.map(x=>new Option(x.asset+' · '+(x.at/30).toFixed(2)+'s',x.id)));
 if(layers.some(x=>x.id===chosen))music.value=chosen;
 music.disabled=!valid||!layers.length;
-$('stageMusicHint').textContent=layers.length?'Directed take uses the selected audio range at Timeline start. Draft preview remains unreactive.':'Add a non-muted music or stem layer to enable direction.';
+$('stageMusicHint').textContent=layers.length?'Timeline start sets the soundtrack range and cutaway position. Music direction appears in the rendered take, not the live draft.':'Add a non-muted music or stem layer to enable direction.';
+$('stageRender').textContent=music.value?'Render music-directed take':'Render native take';
 $('stageCrypt').disabled=nativeBusy;
 $('stageOutput').disabled=nativeBusy;$('stageFps').disabled=nativeBusy;$('stageAt').disabled=nativeBusy;$('stageNativeHint').textContent=available?'Native stage renderer configured':'Install R18 or newer native renderer to export stage footage';}
 function resetDraft(){$('stageMusic').value='';++generation;pause();scene=seed();selected=0;clock=0;resetTake();$('stageJob').textContent='';$('stageJson').value='';sync();update();}
@@ -98,6 +99,7 @@ function showTake(a){const v=$('stageTakeVideo');v.src=host.url('cinematic-media
 $('stageLoadTake').onclick=()=>{const a=take();if(!a||nativeBusy)return;try{pause();scene=validate(a.scene_settings.stage);selected=0;clock=0;$('stageFps').value=a.scene_settings.fps;if(a.scene_direction){$('stageAt').value=a.scene_direction.at/30;$('stageMusic').value=a.scene_direction.layer;}
 else $('stageMusic').value='';
 sync();update();showTake(a);$('stageJob').textContent=a.scene_direction?'Editable copy loaded; directed footage is immutable. Re-render to change it.':'Editable copy loaded; original take unchanged.';}catch(e){$('stageJob').textContent=e.message;}};
+$('stageMusic').onchange=()=>{$('stageRender').textContent=$('stageMusic').value?'Render music-directed take':'Render native take';};
 $('stageTakes').onchange=()=>{const a=take();if(a?.scene_direction)$('stageAt').value=a.scene_direction.at/30;syncHost();};
 $('stagePlace').onclick=()=>{const a=take();if(!a||nativeBusy)return;try{if(a.scene_direction){const d=a.scene_direction,l=host.context().layers.find(x=>x.id===d.layer);
 if(Math.round(Number($('stageAt').value)*30)!==d.at||!l||l.asset!==d.asset||l.gain<=0||d.at<l.at||d.at+Math.floor(a.duration*30+1e-7)>l.at+l.length||l.offset+d.at-l.at!==d.offset)throw Error('Soundtrack timing changed; render a new directed take at the current position.');}

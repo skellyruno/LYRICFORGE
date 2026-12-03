@@ -300,6 +300,7 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             page.locator('#seqRefresh').click()
             expect(page.locator('#seqStatus')).to_contain_text('revision 5')
             page.locator('#stageMusic').select_option('score')
+            expect(page.locator('#stageRender')).to_have_text('Render music-directed take')
             page.locator('#stageAt').fill('0.5')
             page.locator('#stageRender').click()
             expect(page.locator('#stageJob')).to_contain_text('Music-directed',timeout=120000)
@@ -308,6 +309,10 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             assert state['revision']==5 and len(state['state']['layers'])==1
             asset=next(a for a in state['assets'] if a['id']==directed)
             assert asset['scene_direction']['at']==15 and not asset['has_audio'] and directed!=stage_take
+            # Capture a decoded frame, not the native video loading overlay.
+            page.wait_for_function("document.querySelector('#stageTakeVideo').readyState>=1")
+            page.locator('#stageTakeVideo').evaluate("(v)=>{v.currentTime=.25;}")
+            page.wait_for_function("(()=>{const v=document.querySelector('#stageTakeVideo');return v.readyState>=2&&!v.seeking&&Math.abs(v.currentTime-.25)<.05})()")
             page.locator('#stageTakePanel').screenshot(path=str(proof/'r21-directed-take-wide.png'))
             page.set_viewport_size({'width':860,'height':720})
             page.locator('#stageTakePanel').screenshot(path=str(proof/'r21-directed-take-compact.png'))
