@@ -158,7 +158,8 @@ def export_glb(meshes,path):
         a=np.ascontiguousarray(a);off=len(binary);binary.extend(a.tobytes());binary.extend(b'\0'*((-len(binary))%4));v=dict(buffer=0,byteOffset=off,byteLength=a.nbytes)
         if target:v['target']=target
         views.append(v);r=dict(bufferView=len(views)-1,componentType=component,count=len(a),type=typ)
-        if bounds:r.update(min=a.min(0).tolist(),max=a.max(0).tolist())
+        # glTF accessor bounds are arrays even for SCALAR animation inputs.
+        if bounds:r.update(min=np.atleast_1d(a.min(0)).tolist(),max=np.atleast_1d(a.max(0)).tolist())
         acc.append(r);return len(acc)-1
     nodes=[];materials=[];gmeshes=[]
     for i,(name,parent,_) in enumerate(BONES):nodes.append(dict(name=name,translation=(REST[i] if parent<0 else REST[i]-REST[parent]).tolist(),children=[k for k,(_,p,_) in enumerate(BONES) if p==i]))

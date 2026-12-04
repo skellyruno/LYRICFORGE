@@ -52,6 +52,10 @@ def test_glb_buffer_and_animation_contract(meshes,tmp_path):
     for a in j['accessors']:
         v=j['bufferViews'][a['bufferView']];count={'SCALAR':1,'VEC3':3,'VEC4':4,'MAT4':16}[a['type']];stride={5123:2,5125:4,5126:4}[a['componentType']]
         assert v['byteLength']==count*stride*a['count'] and v['byteOffset']+v['byteLength']<=sz
+        for key in ('min','max'):
+            if key in a:assert isinstance(a[key],list) and len(a[key])==count and np.isfinite(a[key]).all()
+    clock=j['accessors'][j['animations'][0]['samplers'][0]['input']]
+    assert clock['min']==[0.0] and clock['max']==[9.0]
     import trimesh
     assert len(trimesh.load(p,force='scene').geometry)==len(meshes)
 
