@@ -223,6 +223,7 @@ def sequence_plan(state,assets,layer_id,style='narrative',lyrics=(),*,lrc=''):
     if lrc:lyrics=lrc_lines(lrc,x['length'],x['offset'])
     result=plan(data,style,lyrics)
     if lrc:result['lyric_timing']='Imported LRC starts; ends estimated from next line (last line up to four seconds).'
+    elif lyrics:result['lyric_timing']='Supplied excerpt-relative lyric ranges; review against the audio.'
     result.update(timeline_start=x['at'],source_offset=x['offset'],layer=layer_id,asset=x['asset'])
     return result
 

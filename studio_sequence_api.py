@@ -45,6 +45,16 @@ class Request(BaseModel):
     encoder:str=Field(default='auto',pattern=r'^(auto|cpu|gpu)$')
     format:str=Field(default='720p',pattern=r'^(720p|1080p|2160p|portrait|square)$')
 
+class VocalReviewRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    music_layer:str=Field(min_length=1,max_length=40)
+    lyrics:str=Field(default='',max_length=20000)
+
+class BasePreviewRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    at:int=Field(ge=0,le=54000,strict=True)
+    format:str=Field(default='720p',pattern=r'^(720p|1080p|2160p|portrait|square)$')
+
 class ScoutRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
     board_revision:int=Field(ge=0,strict=True)
@@ -121,7 +131,7 @@ class CinematicTrackRequest(BaseModel):
     channels:list[str]=Field(default_factory=lambda:['motion'],min_length=1,max_length=6)
     radius:int=Field(default=6,ge=0,le=12,strict=True)
 
-def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_media,register_job,executor,jobs,job_lock,fail_job,check_cancel,sanitize_settings):
+def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_media,register_job,executor,jobs,job_lock,fail_job,check_cancel,sanitize_settings,recognize_audio=None):
     router=APIRouter(prefix='/api/projects/{pid}/sequence')
     inspect_media=cached_probe(probe_media)
     def context(pid):
@@ -169,7 +179,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     @router.get('')
     def get(pid:str):
         def f():
-            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'blender_templates':blender.catalog(),'comfy_templates':comfy.catalog(),'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
+            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'blender_templates':blender.catalog(),'comfy_templates':comfy.catalog(),'vocal_review_available':recognize_audio is not None,'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
         return respond(f)
     @router.post('/cinematic-tracks/compile')
     def cinematic_tracks_compile(pid:str,body:CinematicTrackRequest):
@@ -439,6 +449,71 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             asset=blender.assets(root).get(asset_id)
             if asset is None:raise HTTPException(404,'Unknown Blender take')
             return FileResponse(asset['path'],media_type='video/mp4')
+        return respond(f)
+
+    @router.post('/vocal-review')
+    def vocal_review(pid:str,body:VocalReviewRequest):
+        def f():
+            from studio_sequence_vocal import review,selection,script_lines
+            if recognize_audio is None:raise ValueError('Local speech recognition is not configured')
+            root,data,a,store=context(pid);state=store.snapshot(body.revision)
+            _,_,version=selection(state,a,body.music_layer);script_lines(body.lyrics)
+            job=register_job(pid,'cinematic_scene',sanitize_settings(data.get('settings') or {}))
+            def worker():
+                started=time.monotonic()
+                try:
+                    def report(n):
+                        with job_lock:jobs[job].update(stage='vocal_timing_review',progress=min(99,n))
+                    result=review(state,a,body.music_layer,body.lyrics,recognize_audio,cancel=lambda:check_cancel(job),progress=report)
+                    check_cancel(job)
+                    _,_,current,latest=context(pid);latest_state=latest.snapshot(body.revision)
+                    if selection(latest_state,current,body.music_layer)[2]!=version:raise ValueError('Vocal source changed; review again')
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={**result,'revision':body.revision})
+                except Exception as exc:fail_job(job,exc,started)
+            try:executor.submit(worker)
+            except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start vocal review') from exc
+            return {'job_id':job}
+        return respond(f)
+
+    @router.post('/take-comparison')
+    def take_comparison(pid:str,body:ScoutRequest):
+        def f():
+            from studio_take_comparison import compare
+            root,data,a,store=context(pid);state=store.snapshot(body.revision)
+            bs=board.Store(root);saved=bs.snapshot(body.board_revision)
+            issues=board.review(saved,state,a)['issues']
+            if issues:raise ValueError('; '.join(issues))
+            if not board.shot_by_id(saved,body.shot)['takes']:raise ValueError('Register alternate takes before comparing')
+            job=register_job(pid,'cinematic_scene',sanitize_settings(data.get('settings') or {}))
+            def worker():
+                started=time.monotonic()
+                try:
+                    with job_lock:jobs[job].update(stage='take_comparison',progress=10)
+                    result=compare(saved,a,body.shot,board.asset_version,cancel=lambda:check_cancel(job))
+                    _,_,current,latest=context(pid);latest_state=latest.snapshot(body.revision);current_board=bs.snapshot(body.board_revision)
+                    issues=board.review(current_board,latest_state,current)['issues']
+                    if issues:raise ValueError('; '.join(issues))
+                    check_cancel(job)
+                    image=result.pop('image')
+                    if len(image)>3_000_000:raise ValueError('Comparison image exceeds budget')
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={**result,'image':'data:image/jpeg;base64,'+base64.b64encode(image).decode('ascii'),'revision':body.revision,'board_revision':body.board_revision,'shot':body.shot})
+                except Exception as exc:fail_job(job,exc,started)
+            try:executor.submit(worker)
+            except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start take comparison') from exc
+            return {'job_id':job}
+        return respond(f)
+
+    @router.post('/base-preview')
+    def base_preview(pid:str,body:BasePreviewRequest):
+        def f():
+            _,_,a,store=context(pid);state=store.snapshot(body.revision)
+            width,height=SEQUENCE_FORMATS[body.format];scale=min(1,480/max(width,height))
+            w=max(2,round(width*scale/2)*2);h=max(2,round(height*scale/2)*2)
+            try:image=tracked.preview_frame(state,a,body.at,w,h)
+            except subprocess.TimeoutExpired as exc:raise ValueError('Base picture preview timed out') from exc
+            store.snapshot(body.revision)
+            asset,frame=tracked.preview_source(state,body.at)
+            return {'image':'data:image/jpeg;base64,'+base64.b64encode(image).decode('ascii'),'at':body.at,'asset':asset,'source_frame':frame,'revision':body.revision}
         return respond(f)
 
     @router.post('/production-plan')

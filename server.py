@@ -4725,12 +4725,15 @@ async def create_video_request(payload: str = Form(...), files: list[UploadFile]
     return {'project_id':project_id,'job_id':job_id,'voice_provider':voice}
 
 
-def recognize_creator_recording(path,duration,check_cancel):
+def recognize_creator_recording(path,duration,check_cancel,*,local_only=False):
     """Use the existing local Whisper provider, retaining measured speech timestamps."""
     check_cancel()
     prior=getattr(model_request,'profile','balanced')
     model_request.profile='balanced'
-    try:model=load_model()
+    try:model=load_model(local_only=True) if local_only else load_model()
+    except (ImportError,OSError,RuntimeError,ValueError) as exc:
+        if local_only:raise ValueError('Install the configured local Whisper model and runtime before vocal review') from exc
+        raise
     finally:model_request.profile=prior
     check_cancel()
     segs,_=model.transcribe(str(path),word_timestamps=True,beam_size=3,best_of=1,temperature=0,vad_filter=False,condition_on_previous_text=False)
@@ -5500,6 +5503,6 @@ app.include_router(build_timeline_router(project_dir=project_dir,read_project=re
 from studio_mv_scene_editor import build_router as build_scene_router
 app.include_router(build_scene_router(project_dir=project_dir,read_project=read_project,probe_media=clips.probe_media,register_job=register_job,executor=executor,jobs=jobs,job_lock=job_lock,fail_job=fail_job,check_cancel=check_cancel,sanitize_settings=sanitize_settings))
 from studio_sequence_api import build_router as build_sequence_router
-app.include_router(build_sequence_router(project_dir=project_dir,read_project=read_project,broll_library=broll_library,brand_asset=brand_asset,probe_media=clips.probe_media,register_job=register_job,executor=executor,jobs=jobs,job_lock=job_lock,fail_job=fail_job,check_cancel=check_cancel,sanitize_settings=sanitize_settings))
+app.include_router(build_sequence_router(project_dir=project_dir,read_project=read_project,broll_library=broll_library,brand_asset=brand_asset,probe_media=clips.probe_media,register_job=register_job,executor=executor,jobs=jobs,job_lock=job_lock,fail_job=fail_job,check_cancel=check_cancel,sanitize_settings=sanitize_settings,recognize_audio=lambda path,duration,cancel:recognize_creator_recording(path,duration,cancel,local_only=True)))
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

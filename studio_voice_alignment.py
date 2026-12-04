@@ -6,9 +6,14 @@ def normalized(text):
     return ''.join(c for c in unicodedata.normalize('NFKC',str(text)).casefold() if c.isalnum())
 
 
-def align(result,recognized,pronunciation=None):
-    import studio_voice as voice
-    replacements=getattr(voice,'speech_dictionary',voice.dictionary)(pronunciation or {});out=copy.deepcopy(result)
+def align(result,recognized,pronunciation=None,*,literal_only=False):
+    if literal_only:
+        spoken=lambda text:text
+    else:
+        import studio_voice as voice
+        replacements=getattr(voice,'speech_dictionary',voice.dictionary)(pronunciation or {})
+        spoken=lambda text:voice.spoken(text,replacements)
+    out=copy.deepcopy(result)
     words=[]
     for line in recognized:
         for w in line['words']:
@@ -20,7 +25,7 @@ def align(result,recognized,pronunciation=None):
     for line in out['lines']:
         matched=[]
         for w in line['words']:
-            expected=normalized(voice.spoken(w['text'],replacements));literal=normalized(w['text']);combined='';first=cursor
+            expected=normalized(spoken(w['text']));literal=normalized(w['text']);combined='';first=cursor
             if not expected:return None
             while cursor<len(words) and cursor-first<8:
                 combined+=words[cursor][0];cursor+=1

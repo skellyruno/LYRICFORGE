@@ -52,7 +52,14 @@ def test_multicamera_caption_workflow(tmp_path):
             if jobs[job].get('cancel'):raise RuntimeError('Cancelled')
     def failed(job,exc,started):
         with lock:jobs[job].update(status='error',stage='error',error=str(exc))
-    app.include_router(api.build_router(project_dir=lambda pid:tmp_path,read_project=lambda pid:project,broll_library=lambda:broll,brand_asset=lambda k:None,probe_media=probe,register_job=register,executor=executor,jobs=jobs,job_lock=lock,fail_job=failed,check_cancel=check_cancel,sanitize_settings=lambda a:{}))
+    # Recognition contract fixture, not a trained model. The provider still
+    # receives real decoded, source-offset audio through the production job.
+    def recognize_audio(path,duration,cancel):
+        cancel()
+        with wave.open(str(path),'rb') as f:assert f.getframerate()==16000 and f.getnframes()==8*16000
+        assert duration==8.
+        return [{'words':[{'text':text,'start':start,'end':start+1.,'probability':.93} for text,start in [('Voice',1.),('first',2.)]]},{'words':[{'text':text,'start':start,'end':start+1.,'probability':.9} for text,start in [('Music',5.),('next',6.)]]}]
+    app.include_router(api.build_router(project_dir=lambda pid:tmp_path,read_project=lambda pid:project,broll_library=lambda:broll,brand_asset=lambda k:None,probe_media=probe,register_job=register,executor=executor,jobs=jobs,job_lock=lock,fail_job=failed,check_cancel=check_cancel,sanitize_settings=lambda a:{},recognize_audio=recognize_audio))
     @app.get('/api/projects/test')
     def info():return project
     @app.get('/api/projects/test/source')
@@ -87,6 +94,24 @@ def test_multicamera_caption_workflow(tmp_path):
             assert result.ok,result.text()
             before=result.json()['state']
             page.locator('#seqRefresh').click();expect(page.locator('#seqStatus')).to_contain_text('revision 1')
+            page.locator('#seqVocalPanel > summary').click()
+            page.locator('#seqVocalLayer').select_option('score')
+            page.locator('#seqVocalLyrics').fill('Voice first\nMusic next')
+            page.locator('#seqVocalRun').click()
+            expect(page.locator('#seqVocalStatus')).to_contain_text('Matched authored lyrics',timeout=60000)
+            page.locator('#seqVocalCaptions').click()
+            assert len(json.loads(page.locator('#seqCaptionWords').input_value()))==4
+            page.locator('#seqVocalPlan').click()
+            expect(page.locator('#seqPlanUseVocal')).to_be_checked()
+            page.locator('#seqPlanReview').click()
+            expect(page.locator('#seqPlanResult')).to_contain_text('2 imported lyric lines',timeout=60000)
+            assert page.request.get(endpoint).json()['revision']==1
+            for width,name in [(1280,'wide'),(860,'compact')]:
+                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                page.locator('#seqVocalPanel').screenshot(path=str(proof/f'r31-vocal-contract-{name}.png'))
+                assert page.locator('#seqVocalPanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            page.locator('#seqCuePanel').evaluate('(e)=>e.open=false')
+            page.locator('#seqVocalPanel').evaluate('(e)=>e.open=false')
             page.locator('#seqStemPanel > summary').click()
             page.locator('#seqStemMix').select_option('score')
             page.locator('#seqStemBeats').fill('2')
@@ -108,7 +133,14 @@ def test_multicamera_caption_workflow(tmp_path):
             after=page.request.get(endpoint).json()['state']
             assert after['layers']==before['layers'] and after['base']['frames']==240
             assert [x['asset'] for x in after['base']['pieces']]==['camera-a','camera-b']
-            page.locator('#seqCaptionStyle').locator('xpath=ancestor::details[1]').locator('summary').click()
+            assert page.locator('#seqCaptionWords').input_value()==''
+            page.locator('#seqBasePreviewPanel').evaluate('(e)=>e.open=true')
+            page.locator('#seqPreviewAt').evaluate("(e)=>{e.value='165';e.dispatchEvent(new Event('input',{bubbles:true}))}")
+            page.locator('#seqPreviewLoad').click()
+            expect(page.locator('#seqPreviewStatus')).to_contain_text('camera-b')
+            page.wait_for_function("document.querySelector('#seqPreviewImage').naturalWidth>0")
+            page.locator('#seqBasePreviewPanel').screenshot(path=str(proof/'r31-base-preview.png'))
+            page.locator('#seqCaptionStyle').locator('xpath=ancestor::details[1]').evaluate('(e)=>e.open=true')
             page.locator('#seqCaptionStyle').select_option('word-highlight')
             words=[{'start':1.,'end':2.,'text':'Voice'},{'start':2.,'end':3.,'text':'first'},{'start':5.,'end':6.,'text':'Music'},{'start':6.,'end':7.,'text':'next'}]
             page.locator('#seqCaptionWords').fill(json.dumps(words))
@@ -116,10 +148,12 @@ def test_multicamera_caption_workflow(tmp_path):
             page.locator('#seqRender').click()
             expect(page.locator('#seqOutput').get_by_text('Download styled ASS')).to_be_visible(timeout=120000)
             expect(page.locator('#seqOutput')).to_contain_text('packet clock verified')
-            page.wait_for_function("document.querySelector('#seqOutput video')?.videoWidth>0")
+            page.wait_for_function("document.querySelector('#seqOutput video')?.readyState>=2")
+            page.locator('#seqOutput video').evaluate("(v)=>{v.currentTime=1.5}")
+            page.wait_for_function("(()=>{const v=document.querySelector('#seqOutput video');return v.readyState>=2&&!v.seeking&&Math.abs(v.currentTime-1.5)<.05})()")
             for width,name in [(1280,'wide'),(860,'compact')]:
                 page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
-                page.locator('#seqOutput').screenshot(path=str(proof/f'r30-export-review-{name}.png'))
+                page.locator('#seqOutput').screenshot(path=str(proof/f'r31-export-review-{name}.png'))
                 assert page.locator('#seqOutput').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
             movie=page.request.get(url+page.locator('#seqOutput').get_by_text('Download sequence').get_attribute('href'))
             assert movie.ok;dest=proof/'r25-stem-caption-edit.mp4';dest.write_bytes(movie.body())
@@ -224,6 +258,15 @@ def test_multicamera_caption_workflow(tmp_path):
                             new=registered['shots'][0]['takes'][-1]
                             assert new['asset'].startswith('comfy-') and new['length']==24
                             assert page.request.get(endpoint).json()['revision']==3
+                            page.locator('#seqComparePanel > summary').click()
+                            page.locator('#seqCompareRun').click()
+                            expect(page.locator('#seqCompareStatus')).to_contain_text('2 takes',timeout=60000)
+                            page.wait_for_function("document.querySelector('#seqCompareImage').naturalWidth>0")
+                            for width,name in [(1280,'wide'),(860,'compact')]:
+                                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                                page.locator('#seqComparePanel').screenshot(path=str(proof/f'r31-take-comparison-{name}.png'))
+                                assert page.locator('#seqComparePanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+                            assert page.request.get(endpoint+'/production-board').json()['board']==registered
                             assert log[1][1]['prompt']['1']['inputs']['seed']==29
                             assert 'Lead reference' in log[1][1]['prompt']['1']['inputs']['text']
                             media=page.request.get(endpoint+'/comfy-media/'+new['asset']);assert media.ok
