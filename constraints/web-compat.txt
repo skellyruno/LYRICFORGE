@@ -1,0 +1,5 @@
+# R38 CI: FastAPI telemetry passes positional name/version/provider to get_logger.
+# opentelemetry-api 1.46.0 rejects this previously supported signature.
+# Restore the exact 1.45.3 dependency from the all-green R37 run;
+# remove only after testing a compatible upstream FastAPI/telemetry update.
+opentelemetry-api==1.45.3

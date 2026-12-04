@@ -2,6 +2,7 @@ name: Cinematic scene consolidation
 on:
   pull_request:
     paths:
+      - 'constraints/web-compat.txt'
       - 'cinematic_scenes/**'
       - 'studio_scene_*.py'
       - 'studio_sentinel.py'
@@ -86,7 +87,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri ffmpeg fonts-dejavu-core blender xvfb xauth
-      - run: python -m pip install numpy pytest Pillow fastapi uvicorn python-multipart httpx psutil opencv-python-headless playwright
+      - run: python -m pip install -c constraints/web-compat.txt numpy pytest Pillow fastapi uvicorn python-multipart httpx psutil opencv-python-headless playwright
       - run: bash cinematic_scenes/build-linux.sh "$SCENE_BACKEND"
       - run: python -m playwright install --with-deps chromium
       - run: python -m py_compile studio_sentinel.py studio_scene_kit.py studio_stage_scene.py studio_scene_worker.py studio_scene_preview.py studio_scene_assets.py studio_cinematic_layers.py studio_sequence.py studio_sequence_api.py studio_sequence_render.py studio_sequence_ripple.py studio_sequence_quality.py studio_sequence_visual_review.py studio_export_bundle.py studio_media_probe.py studio_sequence_vocal.py studio_take_comparison.py studio_voice_alignment.py studio_production_campaign.py studio_generation_campaign.py studio_take_optimizer.py studio_appearance_review.py server.py
