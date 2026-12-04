@@ -56,12 +56,12 @@ def read_template(path):
     return t,hashlib.sha256(raw).hexdigest()
 
 
-def catalog():
+def catalog(*, versions=False):
     _,paths=installed();out=[]
     for k,p in paths.items():
-        try:t,_=read_template(p)
+        try:t,version=read_template(p)
         except (OSError,ValueError,TypeError,RecursionError):continue
-        out.append({'id':k,'references':t['references'],'fps':t['fps'],'width':t['width'],'height':t['height']})
+        out.append({'id':k,'references':t['references'],'fps':t['fps'],'width':t['width'],'height':t['height'],**({'sha256':version} if versions else {})})
     return out
 
 
@@ -139,10 +139,11 @@ def normalize(src,dst,n,w,h,cancel):
     cancel()
 
 
-def render(template,text,seed,n,refs,target,*,cancel=lambda:None,progress=lambda n:None):
+def render(template,text,seed,n,refs,target,*,cancel=lambda:None,progress=lambda n:None,expected_version=None):
     port,paths=installed()
     if template not in paths:raise ValueError('Choose an operator-installed ComfyUI workflow')
     path=paths[template];t,version=read_template(path)
+    if expected_version is not None and version!=expected_version:raise ValueError('Workflow changed since campaign review')
     bind(t,text,seed,n,refs) # validate before uploads
     c=Client(port);prompt_id=None;target=Path(target).resolve()
     try:
