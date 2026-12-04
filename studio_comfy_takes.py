@@ -29,13 +29,35 @@ def installed():
     return int(port),{f.stem:f for f in sorted(p.glob('*.json'))[:64] if NAME.fullmatch(f.stem) and f.is_file() and not f.is_symlink() and f.stat().st_size<=MAX_JSON}
 
 
+def native_frames(template, frames):
+    """Smallest supported native frame count covering the 30fps edit clock."""
+    if type(frames) is not int or not 24<=frames<=180:
+        raise ValueError('Invalid shot clock')
+    fps=template['fps'];needed=(frames*fps+29)//30
+    grid=template.get('frame_grid')
+    if grid is None:return needed
+    first,step,last=(grid[k] for k in ('first','step','last'))
+    count=first+max(0,(needed-first+step-1)//step)*step
+    if count>last or count*30>frames*fps+60*fps:
+        raise ValueError('Shot outside native model frame grid')
+    return count
+
+
 def read_template(path):
     raw=Path(path).read_bytes()
     if len(raw)>MAX_JSON:raise ValueError('Workflow exceeds template budget')
     t=json.loads(raw)
-    if not isinstance(t,dict) or set(t)!={'graph','output_node','fps','width','height','references'}:raise ValueError('Invalid ComfyUI workflow descriptor')
+    if not isinstance(t,dict) or set(t) not in ({'graph','output_node','fps','width','height','references'},{'graph','output_node','fps','width','height','references','frame_grid'}):raise ValueError('Invalid ComfyUI workflow descriptor')
     g=t['graph'];refs=t['references'];fps=t['fps'];w=t['width'];h=t['height']
     if type(refs) is not int or not 0<=refs<=4 or type(fps) is not int or not 12<=fps<=60 or (w,h) not in ((640,360),(1280,720),(360,640),(720,1280),(512,512)):raise ValueError('Invalid workflow reference count or clock')
+    if 'frame_grid' in t:
+        grid=t['frame_grid']
+        if (not isinstance(grid,dict) or set(grid)!={'first','step','last'}
+                or any(type(v) is not int for v in grid.values())):
+            raise ValueError('Invalid native frame grid')
+        first,step,last=(grid[k] for k in ('first','step','last'))
+        if not 1<=first<=last<=480 or not 1<=step<=64 or (last-first)%step:
+            raise ValueError('Invalid native frame grid')
     if not isinstance(g,dict) or not 1<=len(g)<=256 or not isinstance(t['output_node'],str) or t['output_node'] not in g:raise ValueError('Invalid API graph/output node')
     tokens=set()
     def collect(x,depth=0):
@@ -61,7 +83,7 @@ def catalog(*, versions=False):
     for k,p in paths.items():
         try:t,version=read_template(p)
         except (OSError,ValueError,TypeError,RecursionError):continue
-        out.append({'id':k,'references':t['references'],'fps':t['fps'],'width':t['width'],'height':t['height'],**({'sha256':version} if versions else {})})
+        out.append({'id':k,'references':t['references'],'fps':t['fps'],'width':t['width'],'height':t['height'],**({'sha256':version} if versions else {}),**({'frame_grid':t['frame_grid']} if 'frame_grid' in t else {})})
     return out
 
 
@@ -102,7 +124,7 @@ class Client:
 def bind(t,text,seed,frames,refs):
     if not isinstance(text,str) or not 1<=len(text.strip())<=1800 or type(seed) is not int or not 0<=seed<=999999999 or type(frames) is not int or not 24<=frames<=180 or len(refs)!=t['references']:raise ValueError('Invalid shot prompt or reference count')
     # The template owns model-specific frame rounding; trim the returned footage, never loop it.
-    values={'$SKELL_TEXT':text.strip(),'$SKELL_SEED':seed,'$SKELL_FRAMES':math.ceil(frames*t['fps']/30)}
+    values={'$SKELL_TEXT':text.strip(),'$SKELL_SEED':seed,'$SKELL_FRAMES':native_frames(t,frames)}
     values.update({f'$SKELL_REFERENCE_{i}':r for i,r in enumerate(refs,1)})
     def replace(x):
         if isinstance(x,str):return values.get(x,x)
@@ -169,7 +191,7 @@ def render(template,text,seed,n,refs,target,*,cancel=lambda:None,progress=lambda
             if read_template(path)[1]!=version:raise ValueError('Workflow changed during generation')
             os.replace(dst,target)
         progress(100)
-        return {'template':template,'template_sha256':version,'frames':n,'width':t['width'],'height':t['height'],'seed':seed,'engine':'comfyui-local','prompt_id':prompt_id,'reference_sha256':[hashlib.sha256(p).hexdigest() for p in refs],'prompt_sha256':hashlib.sha256(text.strip().encode()).hexdigest()}
+        return {'template':template,'template_sha256':version,'frames':n,'width':t['width'],'height':t['height'],'seed':seed,'engine':'comfyui-local','native_frames':native_frames(t,n),'prompt_id':prompt_id,'reference_sha256':[hashlib.sha256(p).hexdigest() for p in refs],'prompt_sha256':hashlib.sha256(text.strip().encode()).hexdigest()}
     except BaseException:
         # Delete only this queued prompt. Do not globally interrupt other users' jobs.
         # Running work may finish in ComfyUI; no result is published by Skell Motion.

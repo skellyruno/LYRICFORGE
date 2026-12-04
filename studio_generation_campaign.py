@@ -2,6 +2,7 @@
 import hashlib
 import json
 import threading
+from studio_comfy_takes import native_frames
 
 MAX_PIXELS = 600 * 1280 * 720
 _lock = threading.Lock()
@@ -26,7 +27,7 @@ def digest(value):
 
 
 def plan(board, revision, assets, review, templates, *, direction, seed=0, limit=4,
-         budget=MAX_PIXELS):
+         budget=MAX_PIXELS, recipe_id=''):
     if not isinstance(direction,str) or not 1<=len(direction.strip())<=600:
         raise ValueError('Provide creative campaign direction')
     if type(seed) is not int or not 0<=seed<=999999999:
@@ -37,7 +38,8 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
         raise ValueError('; '.join(review['issues']))
     if not board['soundtrack'] or not board['shots']:
         raise ValueError('Save a soundtrack plan first')
-    recipes=sorted(templates,key=lambda t:(t['width']*t['height']*t['fps'],t['id']))
+    recipes=sorted((t for t in templates if not recipe_id or t['id']==recipe_id),key=lambda t:(t['width']*t['height']*t['fps'],t['id']))
+    if recipe_id and not recipes:raise ValueError('Requested workflow unavailable')
     refs={r['id']:r for r in board['references']}
     status={r['shot']:r for r in review['direction']['shots']}
     existing={}
@@ -56,7 +58,14 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
         compatible=[t for t in recipes if t['references']==len(assigned)]
         if not compatible:
             skip('No workflow accepts all ordered references');continue
-        recipe=compatible[0]
+        eligible=[]
+        for recipe in compatible:
+            try:native=native_frames(recipe,n)
+            except ValueError:continue
+            eligible.append((native*recipe['width']*recipe['height'],recipe['id'],native,recipe))
+        if not eligible:
+            skip('No compatible native model frame grid');continue
+        cost,_,native,recipe=min(eligible,key=lambda x:(x[0],x[1]))
         roles='; '.join(f'{i}: {r["kind"]} {r["name"]}' for i,r in enumerate(assigned,1))
         prompt='\n'.join(x for x in (direction.strip(),board['concept'],
             f'Shot {ident}; framing: {shot["framing"]}; motion: {shot["motion"]}.',
@@ -64,7 +73,6 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
             'Preserve authored appearance and scene continuity.' if roles else '') if x)
         if len(prompt)>1800:
             skip('Combined prompt exceeds workflow budget');continue
-        native=(n*recipe['fps']+29)//30;cost=native*recipe['width']*recipe['height']
         key=digest({'shot':ident,'start':shot['start'],'end':shot['end'],
                     'soundtrack':board['soundtrack'],'prompt':prompt,'recipe':recipe,
                     'references':assigned,'seed':seed})

@@ -1227,10 +1227,12 @@ async function seqGenerateTake(provider){
 on('seqBlenderTemplate','change',()=>seqBoardSync());on('seqBlenderGenerate','click',()=>seqGenerateTake('blender'));
 on('seqComfyTemplate','change',()=>seqBoardSync());on('seqComfySeed','input',()=>seqBoardSync());on('seqComfyPrompt','input',()=>seqBoardSync());on('seqComfyGenerate','click',()=>seqGenerateTake('comfy'));
 let seqCampaignPlan=null;
-function seqCampaignConfig(){return {direction:$('seqCampaignDirection').value.trim(),seed:Number($('seqCampaignSeed').value),limit:Number($('seqCampaignLimit').value)};}
+function seqCampaignConfig(){return {direction:$('seqCampaignDirection').value.trim(),seed:Number($('seqCampaignSeed').value),limit:Number($('seqCampaignLimit').value),recipe_id:$('seqCampaignRecipe').value};}
 function seqCampaignIdentity(){return JSON.stringify([studio.id,seqEpoch,seqState?.revision,seqBoard?.data.board.revision,seqCampaignConfig()]);}
 function seqCampaignInvalidate(){seqCampaignPlan=null;$('seqCampaignJobs').replaceChildren();$('seqCampaignStatus').textContent='';$('seqCampaignRun').disabled=true;}
 function seqCampaignSync(current){
+ seqStemOptions($('seqCampaignRecipe'),seqComfyTemplates.map(t=>[t.id,t.id+' · '+t.width+'×'+t.height+' · '+t.references+' refs']),'Auto · lowest compatible workload');
+ $('seqCampaignRecipe').disabled=!current||!seqComfyTemplates.length;
  const config=seqCampaignConfig();
  if(seqCampaignPlan&&seqCampaignPlan.identity!==seqCampaignIdentity())seqCampaignInvalidate();
  const valid=current&&!!seqBoard?.data.board.shots.length&&!seqBoard.data.review.issues.length&&seqComfyTemplates.length>0;
@@ -1265,7 +1267,7 @@ async function seqCampaignRun(){
  if(id!==studio.id||epoch!==seqEpoch)return;
  seqCampaignInvalidate();await seqLoad();if(id!==studio.id)return;await seqBoardRequest();if(id!==studio.id)return;root.textContent=message;
 }
-for(const key of ['seqCampaignDirection','seqCampaignSeed','seqCampaignLimit'])on(key,'input',()=>{seqCampaignInvalidate();seqBoardSync();});
+for(const key of ['seqCampaignDirection','seqCampaignSeed','seqCampaignLimit','seqCampaignRecipe'])on(key,'input',()=>{seqCampaignInvalidate();seqBoardSync();});
 on('seqCampaignReview','click',seqCampaignReview);on('seqCampaignRun','click',seqCampaignRun);
 let seqCompareKey='';
 function seqCompareClear(){seqCompareKey='';$('seqCompareImage').hidden=true;$('seqCompareImage').removeAttribute('src');$('seqCompareWarnings').replaceChildren();$('seqCompareStatus').textContent='';}

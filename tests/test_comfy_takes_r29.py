@@ -81,3 +81,22 @@ def test_template_and_output_guards(tmp_path,monkeypatch):
     with pytest.raises(ValueError,match='Unsafe'):c.output_file({'outputs':{'2':{'videos':[{'filename':'take.mp4','subfolder':'../secret','type':'output'}]}}},'2')
     with pytest.raises(ValueError,match='exactly one'):c.output_file({'outputs':{'2':{'images':[{'filename':'not-video.png'}]}}},'2')
     assert c.Client(8188).port==8188
+
+
+def test_native_grid_http_and_pinned_recipe(tmp_path,monkeypatch):
+    data,png=media(tmp_path)
+    with fixture_server(data,png) as (port,log,ident):
+        p=setup(tmp_path,monkeypatch,port)
+        t=template();t['frame_grid']={'first':9,'step':8,'last':49}
+        p.write_text(json.dumps(t))
+        version=c.catalog(versions=True)[0]['sha256']
+        out=tmp_path/'native-grid.mp4'
+        settings=c.render('take','Performance',4,30,[png],out,expected_version=version)
+        assert settings['native_frames']==25 and settings['frames']==30
+        assert log[1][1]['prompt']['1']['inputs']['length']==25
+        rows=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(out)]))['streams']
+        assert len(rows)==1 and int(rows[0]['nb_frames'])==30 and rows[0]['avg_frame_rate']=='30/1'
+        p.write_text(json.dumps(t,indent=2));before=len(log)
+        with pytest.raises(ValueError,match='Workflow changed'):
+            c.render('take','Performance',4,30,[png],tmp_path/'stale.mp4',expected_version=version)
+        assert len(log)==before and not (tmp_path/'stale.mp4').exists()
