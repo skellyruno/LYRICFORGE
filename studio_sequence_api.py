@@ -389,23 +389,32 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                             raise board.Conflict('Shot no longer eligible; review again')
                         by_id={r['id']:r for r in current_board['references']}
                         if shot['references']!=task['references']:raise board.Conflict('Reference order changed')
-                        images=[]
-                        for ident,version in zip(task['references'],task['reference_versions']):
-                            check_cancel(job);r=by_id[ident]
-                            if r['version']!=version or board.asset_version(current,r['asset'],r['offset'],1)!=version:
-                                raise ValueError('Campaign reference changed')
-                            p=Path(current[r['asset']]['path']).resolve()
-                            png=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-ss',f"{r['offset']/30:.9f}",'-i',str(p),'-frames:v','1','-an','-vf','scale=384:216:force_original_aspect_ratio=decrease','-threads','1','-f','image2pipe','-vcodec','png','-'],timeout=15)
-                            if board.asset_version(current,r['asset'],r['offset'],1)!=version:raise ValueError('Reference changed during decode')
-                            images.append(png)
-                        def report(n):
-                            with job_lock:jobs[job].update(stage='local_video_generation',progress=min(94,int((index+n/100)*95/len(plan['jobs']))))
-                        with tempfile.TemporaryDirectory(prefix='.campaign-',dir=root) as tmp:
-                            video=Path(tmp)/'take.mp4'
-                            settings=comfy.render(task['template'],task['prompt'],task['seed'],task['frames'],images,video,
-                                                  cancel=lambda:check_cancel(job),progress=report,expected_version=task['template_sha256'])
-                            check_cancel(job);settings['campaign_key']=task['campaign_key']
-                            key=blender.publish(root,video,settings,shot['id'],shot['references'],provider='comfy')
+                        if task['action']=='recover':
+                            key=task['asset']
+                            if key not in current or not generation.recoverable(current[key],task):
+                                raise ValueError('Recovered take provenance changed; review again')
+                            if any(t['asset']==key for t in shot['takes']):
+                                raise board.Conflict('Recovered take already registered')
+                            # The registry has verified the file digest and exact frame clock.
+                            with job_lock:jobs[job].update(stage='recovering_take',progress=min(94,int((index+.8)*95/len(plan['jobs']))))
+                        else:
+                            images=[]
+                            for ident,version in zip(task['references'],task['reference_versions']):
+                                check_cancel(job);r=by_id[ident]
+                                if r['version']!=version or board.asset_version(current,r['asset'],r['offset'],1)!=version:
+                                    raise ValueError('Campaign reference changed')
+                                p=Path(current[r['asset']]['path']).resolve()
+                                png=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-ss',f"{r['offset']/30:.9f}",'-i',str(p),'-frames:v','1','-an','-vf','scale=384:216:force_original_aspect_ratio=decrease','-threads','1','-f','image2pipe','-vcodec','png','-'],timeout=15)
+                                if board.asset_version(current,r['asset'],r['offset'],1)!=version:raise ValueError('Reference changed during decode')
+                                images.append(png)
+                            def report(n):
+                                with job_lock:jobs[job].update(stage='local_video_generation',progress=min(94,int((index+n/100)*95/len(plan['jobs']))))
+                            with tempfile.TemporaryDirectory(prefix='.campaign-',dir=root) as tmp:
+                                video=Path(tmp)/'take.mp4'
+                                settings=comfy.render(task['template'],task['prompt'],task['seed'],task['frames'],images,video,
+                                                      cancel=lambda:check_cancel(job),progress=report,expected_version=task['template_sha256'])
+                                check_cancel(job);settings['campaign_key']=task['campaign_key']
+                                key=blender.publish(root,video,settings,shot['id'],shot['references'],provider='comfy')
                         _,_,current,latest=context(pid)
                         current_state=latest.snapshot(body.revision);current_board=bs.snapshot(revision)
                         if board.review(current_board,current_state,current)['issues']:raise ValueError('Board media changed during generation')
@@ -413,8 +422,8 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                         updated=bs.edit(revision,{'op':'take','shot':shot['id'],'asset':key,'offset':0},current_state,current,
                                         guard=lambda:(check_cancel(job),latest.snapshot(body.revision)))
                         revision=updated['revision']
-                        completed.append({'shot':shot['id'],'asset':key,'quality':board.shot_by_id(updated,shot['id'])['takes'][-1]['quality']})
-                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'completed':completed,'board_revision':revision,'notice':'Generated takes registered. Review and select explicitly.'})
+                        completed.append({'shot':shot['id'],'asset':key,'action':task['action'],'quality':board.shot_by_id(updated,shot['id'])['takes'][-1]['quality']})
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'completed':completed,'board_revision':revision,'notice':'Generated and recovered takes registered. Review and select explicitly.'})
                 except Exception as exc:fail_job(job,exc,started)
                 finally:generation.release(claim_key)
             try:executor.submit(worker)

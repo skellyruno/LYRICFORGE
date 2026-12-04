@@ -1247,9 +1247,9 @@ async function seqCampaignReview(){
  try{
  const data=await post('/api/projects/'+id+'/sequence/generation-campaign',{revision,board_revision,...config});
  if(identity!==seqCampaignIdentity())return;
- seqCampaignPlan={identity,data};root.textContent=data.jobs.length+' queued · '+seqSecs(data.frames)+'s · '+data.skipped.length+' skipped/deferred. '+data.notice;
+ seqCampaignPlan={identity,data};root.textContent=data.jobs.length+' queued · '+seqSecs(data.frames)+'s coverage · '+(data.recoveries||0)+' recoverable · '+seqSecs(data.render_frames??data.frames)+'s new render · '+data.skipped.length+' skipped/deferred. '+data.notice;
  const list=$('seqCampaignJobs');
- for(const job of data.jobs){const row=document.createElement('div');row.className='production-shot';row.textContent='Shot '+job.shot+' · '+job.template+' · '+job.width+'×'+job.height+' · '+job.native_frames+' model frames · '+job.references.length+' ordered refs · seed '+job.seed;list.append(row);}
+ for(const job of data.jobs){const row=document.createElement('div');row.className='production-shot';row.textContent='Shot '+job.shot+' · '+(job.action==='recover'?'Reuse verified render '+job.asset:job.template+' · '+job.width+'×'+job.height+' · '+job.native_frames+' model frames')+' · '+job.references.length+' ordered refs · seed '+job.seed;list.append(row);}
  for(const skipped of data.skipped.slice(0,12)){const row=document.createElement('div');row.className='clip-fine';row.textContent='Shot '+skipped.shot+': '+skipped.reason+(skipped.asset?' ('+skipped.asset+')':'');list.append(row);}
  }catch(e){if(id===studio.id&&epoch===seqEpoch)root.textContent=e.message||String(e);}
  finally{seqBusy=false;if(id===studio.id&&epoch===seqEpoch)seqDraw();}

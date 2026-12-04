@@ -693,11 +693,11 @@
 <button id="seqComfyGenerate" type="button" class="primary-btn" disabled>Generate alternate take</button><p id="seqComfyStatus" role="status" aria-live="polite" class="clip-fine"></p>
 <video id="seqComfyVideo" controls preload="metadata" hidden></video></details>
 <details id="seqCampaignPanel" class="board-generation"><summary>Director generation campaign</summary>
-<p class="clip-fine">Review unresolved shots; completed takes are saved. Existing selections and edits stay protected.</p>
+<p class="clip-fine">Review unresolved shots and recover verified renders. Existing selections and edits stay protected.</p>
 <label>Campaign direction<textarea id="seqCampaignDirection" maxlength="600" rows="3" placeholder="Visual arc, camera language and performance"></textarea></label>
 <div class="board-fields"><label>Seed<input id="seqCampaignSeed" type="number" min="0" max="999999999" step="1" value="0"/></label><label>Shots per batch<select id="seqCampaignLimit"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label></div>
 <label>Workflow strategy<select id="seqCampaignRecipe"><option value="">Auto · lowest compatible workload</option></select></label>
-<div class="preset-bar"><button id="seqCampaignReview" type="button" class="ghost-btn" disabled>Review queue</button><button id="seqCampaignRun" type="button" class="primary-btn" disabled>Generate reviewed queue</button></div>
+<div class="preset-bar"><button id="seqCampaignReview" type="button" class="ghost-btn" disabled>Review queue</button><button id="seqCampaignRun" type="button" class="primary-btn" disabled>Run reviewed queue</button></div>
 <p id="seqCampaignStatus" class="clip-fine" role="status" aria-live="polite"></p><div id="seqCampaignJobs"></div></details>
 <div class="preset-bar"><button id="seqBoardPlace" type="button" class="ghost-btn">Place selected take as overlay</button><button id="seqBoardAssemble" type="button" class="primary-btn">Assemble selected shots</button></div><p class="clip-fine">Assembly replaces only untouched base picture; retains the audio clock, existing layers and undo.</p></div>
 </div></div></details>

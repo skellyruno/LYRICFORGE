@@ -346,6 +346,36 @@ def test_multicamera_caption_workflow(tmp_path):
                             assert resumed.ok,resumed.text()
                             assert resumed.json()['jobs']==[],resumed.json()
                             (proof/'r35-campaign-plan.json').write_text(json.dumps(queued,indent=2),encoding='utf-8')
+                            # Archive and recreate the exact storyboard. Immutable assets
+                            # are now orphaned from the live board, as after interrupted attachment.
+                            rev=after_campaign['revision']
+                            for command in commands:
+                                response=page.request.post(endpoint+'/production-board',data={'revision':3,'board_revision':rev,'command':command})
+                                assert response.ok,response.text()
+                                rev=response.json()['board']['revision']
+                            recovery=page.request.post(endpoint+'/generation-campaign',data={**config,'board_revision':rev})
+                            assert recovery.ok,recovery.text()
+                            rp=recovery.json()
+                            assert rp['recoveries']==2 and rp['render_frames']==0 and rp['pixel_frames']==0,rp
+                            assert [x['asset'] for x in rp['jobs']]==[s['takes'][0]['asset'] for s in after_campaign['shots'][:2]]
+                            page.locator('#seqBoardLoad').click()
+                            expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision '+str(rev))
+                            page.locator('#seqCampaignReview').click()
+                            expect(page.locator('#seqCampaignStatus')).to_contain_text('2 recoverable')
+                            expect(page.locator('#seqCampaignJobs')).to_contain_text('Reuse verified render')
+                            for width,name in [(1280,'wide'),(860,'compact')]:
+                                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                                panel=page.locator('#seqCampaignPanel')
+                                assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+                                panel.screenshot(path=str(proof/f'r37-recovery-{name}.png'))
+                            before_recovery=len(log)
+                            page.locator('#seqCampaignRun').click()
+                            expect(page.locator('#seqCampaignStatus')).to_contain_text('2 completed',timeout=90000)
+                            assert len(log)==before_recovery
+                            recovered=page.request.get(endpoint+'/production-board').json()['board']
+                            assert recovered['revision']==rev+2 and recovered['shots']==after_campaign['shots']
+                            assert page.request.get(endpoint).json()['state']==timeline_before
+                            (proof/'r37-recovery-plan.json').write_text(json.dumps(rp,indent=2),encoding='utf-8')
                         finally:
                             for k,value in env.items():
                                 if value is None:os.environ.pop(k,None)

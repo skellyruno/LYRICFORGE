@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from urllib.parse import urlencode
@@ -161,7 +162,22 @@ def normalize(src,dst,n,w,h,cancel):
     cancel()
 
 
+_RENDER_LOCK=threading.Lock()
+
+
 def render(template,text,seed,n,refs,target,*,cancel=lambda:None,progress=lambda n:None,expected_version=None):
+    # Serialize submissions from all Skell Motion projects in this process.
+    # Do not hold the lock while waiting for a busy GPU; the caller may resume.
+    cancel()
+    if not _RENDER_LOCK.acquire(blocking=False):
+        raise ValueError('Local generation is busy; resume when the active render finishes')
+    try:
+        return _render(template,text,seed,n,refs,target,cancel=cancel,progress=progress,expected_version=expected_version)
+    finally:
+        _RENDER_LOCK.release()
+
+
+def _render(template,text,seed,n,refs,target,*,cancel,progress,expected_version):
     port,paths=installed()
     if template not in paths:raise ValueError('Choose an operator-installed ComfyUI workflow')
     path=paths[template];t,version=read_template(path)
