@@ -134,18 +134,27 @@ def render(template,framing,n,fmt,seed,target,*,variant=1,cancel=lambda:None,pro
     return {'template':template,'template_sha256':version,'framing':framing,'frames':n,'width':w,'height':h,'seed':seed,'variant':variant,'engine':'workbench' if fmt=='preview' else 'cycles-cpu'}
 
 
-def folder(project):
-    root=Path(project).resolve(strict=True);p=root/'sequence-blender'
-    if p.is_symlink() or (p.exists() and not p.is_dir()):raise ValueError('Invalid Blender take folder')
+def provider_spec(provider):
+    if provider=='blender':return ID,set(FORMATS.values())
+    if provider=='comfy':return re.compile(r'comfy-[a-f0-9]{16}'),{(640,360),(1280,720),(360,640),(720,1280),(512,512)}
+    raise ValueError('Unknown generated take provider')
+
+
+def folder(project,provider='blender'):
+    provider_spec(provider)
+    root=Path(project).resolve(strict=True);p=root/('sequence-'+provider)
+    if p.is_symlink() or (p.exists() and not p.is_dir()):raise ValueError('Invalid generated take folder')
     return p
 
 
-def publish(project,video,settings,shot,references):
+def publish(project,video,settings,shot,references,*,provider='blender'):
+    pattern,sizes=provider_spec(provider)
     n=settings['frames'];w=settings['width'];h=settings['height'];check(video,n,w,h)
+    if (w,h) not in sizes or not 24<=n<=180:raise ValueError('Invalid generated take dimensions or duration')
     with LOCK:
-        p=folder(project);p.mkdir(exist_ok=True)
-        if len([x for x in p.iterdir() if ID.fullmatch(x.name)])>=MAX_TAKES:raise ValueError('Blender take budget exceeded')
-        ident='blender-'+uuid.uuid4().hex[:16]
+        p=folder(project,provider);p.mkdir(exist_ok=True)
+        if len([x for x in p.iterdir() if pattern.fullmatch(x.name)])>=MAX_TAKES:raise ValueError('Generated take budget exceeded')
+        ident=provider+'-'+uuid.uuid4().hex[:16]
         with tempfile.TemporaryDirectory(prefix='.publish-',dir=p) as td:
             stage=Path(td)/ident;stage.mkdir();target=stage/'media.mp4';shutil.copyfile(video,target);check(target,n,w,h)
             record={'schema':1,'id':ident,'settings':settings,'shot':shot,'references':list(references),'sha256':digest(target)}
@@ -153,16 +162,17 @@ def publish(project,video,settings,shot,references):
         return ident
 
 
-def assets(project):
-    p=folder(project);result={}
+def assets(project,*,provider='blender'):
+    pattern,sizes=provider_spec(provider)
+    p=folder(project,provider);result={}
     if not p.exists():return result
-    entries=sorted(x for x in p.iterdir() if ID.fullmatch(x.name))
+    entries=sorted(x for x in p.iterdir() if pattern.fullmatch(x.name))
     if len(entries)>MAX_TAKES:raise ValueError('Blender take budget exceeded')
     for e in entries:
         meta=e/'take.json';v=e/'media.mp4'
         if e.is_symlink() or not e.is_dir() or meta.is_symlink() or not meta.is_file() or meta.stat().st_size>65536 or v.is_symlink() or not v.is_file():raise ValueError('Invalid Blender take storage')
         r=json.loads(meta.read_text(encoding='utf-8'));s=r['settings'];n=s['frames'];w=s['width'];h=s['height']
-        if r['schema']!=1 or r['id']!=e.name or not 24<=n<=180 or (w,h) not in FORMATS.values() or digest(v)!=r['sha256']:raise ValueError('Blender take changed or invalid')
+        if r['schema']!=1 or r['id']!=e.name or not 24<=n<=180 or (w,h) not in sizes or digest(v)!=r['sha256']:raise ValueError('Generated take changed or invalid')
         check(v,n,w,h)
-        result[e.name]={'path':v,'duration':n/30,'has_video':True,'has_audio':False,'music':False,'keywords':['blender take',s['template']],'blender_take':{'settings':s,'shot':r['shot'],'references':r['references']}}
+        result[e.name]={'path':v,'duration':n/30,'has_video':True,'has_audio':False,'music':False,'keywords':[provider+' take',s['template']],provider+'_take':{'settings':s,'shot':r['shot'],'references':r['references']}}
     return result

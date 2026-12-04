@@ -81,7 +81,7 @@ def scout(root,saved,state,assets,shot_id,query='',*,cancel=lambda:None,progress
     words=tokens(query);refs={r['asset'] for r in saved['references'] if r['id'] in shot['references']}
     blocked=ranges(saved,state,shot_id,assets);eligible=[];paths=set()
     for key,a in sorted(assets.items()):
-        if key=='source' or not a.get('has_video') or a.get('music') or a.get('scene_direction') or a.get('blender_take'):continue
+        if key=='source' or not a.get('has_video') or a.get('music') or a.get('scene_direction') or a.get('blender_take') or a.get('comfy_take'):continue
         tags=tokens(' '.join([key,*map(str,a.get('keywords',[]))]));matches=sorted(words&tags)
         if words and not words<=tags:continue
         try:

@@ -19,6 +19,7 @@ import studio_scene_assets as cinematic_assets
 import studio_stage_scene as stage_scene
 import studio_cinematic_board as board
 import studio_blender_takes as blender
+import studio_comfy_takes as comfy
 SEQUENCE_FORMATS={**FORMATS,'2160p':(3840,2160)}
 
 class Mutation(BaseModel):
@@ -61,6 +62,14 @@ class BlenderTakeRequest(BaseModel):
     format:str=Field(default='preview',pattern=r'^(preview|720p)$')
     seed:int=Field(default=0,ge=0,le=999999,strict=True)
     variant:int=Field(default=1,ge=1,le=3,strict=True)
+
+class ComfyTakeRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    board_revision:int=Field(ge=0,strict=True)
+    shot:int=Field(ge=1,le=1000,strict=True)
+    template:str=Field(pattern=r'^[a-z0-9][a-z0-9_-]{0,39}$')
+    prompt:str=Field(min_length=1,max_length=600)
+    seed:int=Field(default=0,ge=0,le=999999999,strict=True)
 
 class ProductionBoardRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
@@ -134,9 +143,10 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         for key,value in cinematic_assets.assets(root).items():
             if key in assets:raise ValueError('Cinematic scene asset ID collision')
             assets[key]=value
-        for key,value in blender.assets(root).items():
-            if key in assets:raise ValueError('Blender take asset ID collision')
-            assets[key]=value
+        for provider in ('blender','comfy'):
+            for key,value in blender.assets(root,provider=provider).items():
+                if key in assets:raise ValueError('Generated take asset ID collision')
+                assets[key]=value
         assets.update({k:v for k,v in participant_artworks(root).items() if k not in assets})
         folder=root/'sequence-music'
         if folder.is_dir() and not folder.is_symlink():
@@ -156,7 +166,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     @router.get('')
     def get(pid:str):
         def f():
-            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'blender_templates':blender.catalog(),'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
+            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'blender_templates':blender.catalog(),'comfy_templates':comfy.catalog(),'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
         return respond(f)
     @router.post('/cinematic-tracks/compile')
     def cinematic_tracks_compile(pid:str,body:CinematicTrackRequest):
@@ -325,6 +335,71 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             return {'image':'data:image/png;base64,'+base64.b64encode(png).decode('ascii')}
         return respond(f)
 
+    @router.post('/comfy-take')
+    def comfy_take(pid:str,body:ComfyTakeRequest):
+        def f():
+            root,data,a,store=context(pid);state=store.snapshot(body.revision)
+            bs=board.Store(root);saved=bs.snapshot(body.board_revision)
+            issues=board.review(saved,state,a)['issues']
+            if issues:raise ValueError('; '.join(issues))
+            shot=board.shot_by_id(saved,body.shot);n=shot['end']-shot['start']
+            if not 24<=n<=180 or len(shot['takes'])>=8:raise ValueError('Choose a 0.8–6 second shot with an available take slot')
+            template=next((x for x in comfy.catalog() if x['id']==body.template),None)
+            if template is None:raise ValueError('Choose an operator-installed ComfyUI workflow')
+            if template['references']!=len(shot['references']):raise ValueError('Workflow must accept every assigned shot reference')
+            refs={r['id']:r for r in saved['references']}
+            assigned=[refs[k] for k in shot['references']]
+            text='\n'.join(x for x in (body.prompt.strip(),saved['concept'],'Framing: '+shot['framing']+'; motion: '+shot['motion'],'References: '+', '.join(r['name'] for r in assigned) if assigned else '') if x)
+            if not body.prompt.strip() or len(text)>1800:raise ValueError('Shorten the prompt or creative concept to fit the generation budget')
+            job=register_job(pid,'cinematic_scene',sanitize_settings(data.get('settings') or {}))
+            def worker():
+                started=time.monotonic()
+                try:
+                    def report(n):
+                        with job_lock:jobs[job].update(stage='local_video_generation',progress=min(94,n))
+                    images=[]
+                    for r in assigned:
+                        check_cancel(job)
+                        if board.asset_version(a,r['asset'],r['offset'],1)!=r['version']:raise ValueError('Generation reference changed')
+                        p=Path(a[r['asset']]['path']).resolve()
+                        png=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-ss',f"{r['offset']/30:.9f}",'-i',str(p),'-frames:v','1','-an','-vf','scale=384:216:force_original_aspect_ratio=decrease','-threads','1','-f','image2pipe','-vcodec','png','-'],timeout=15)
+                        if board.asset_version(a,r['asset'],r['offset'],1)!=r['version']:raise ValueError('Generation reference changed during decode')
+                        images.append(png)
+                    with tempfile.TemporaryDirectory(prefix='.comfy-job-',dir=root) as tmp:
+                        video=Path(tmp)/'take.mp4'
+                        settings=comfy.render(body.template,text,body.seed,n,images,video,cancel=lambda:check_cancel(job),progress=report)
+                        check_cancel(job)
+                        key=blender.publish(root,video,settings,shot['id'],shot['references'],provider='comfy')
+                    attached,notice=attach_generated_take(pid,body,bs,key)
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'asset_id':key,'attached':attached,'notice':notice,'seconds':n/30,'video':f'/api/projects/{pid}/sequence/comfy-media/{key}'})
+                except Exception as exc:fail_job(job,exc,started)
+            try:executor.submit(worker)
+            except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start local generation') from exc
+            return {'job_id':job}
+        return respond(f)
+
+    @router.get('/comfy-media/{asset_id}')
+    def comfy_media(pid:str,asset_id:str):
+        def f():
+            root,_,_,_=context(pid)
+            asset=blender.assets(root,provider='comfy').get(asset_id)
+            if asset is None:raise HTTPException(404,'Unknown generated take')
+            return FileResponse(asset['path'],media_type='video/mp4')
+        return respond(f)
+
+    def attach_generated_take(pid,body,bs,key):
+        try:
+            _,_,current,latest=context(pid)
+            current_state=latest.snapshot(body.revision)
+            current_board=bs.snapshot(body.board_revision)
+            issues=board.review(current_board,current_state,current)['issues']
+            if issues:raise ValueError('; '.join(issues))
+            updated=bs.edit(body.board_revision,{'op':'take','shot':body.shot,'asset':key,'offset':0},current_state,current,guard=lambda:latest.snapshot(body.revision))
+            measured=board.shot_by_id(updated,body.shot)['takes'][-1]['quality']
+            return True,'Take registered; review and select it explicitly.' if measured is not None else 'Take registered, but no qualifying picture-quality window was measured.'
+        except (ValueError,OSError,RuntimeError,KeyError,subprocess.SubprocessError) as exc:
+            return False,'Rendered asset saved, not attached to shot: '+str(exc)[:160]
+
     @router.post('/blender-take')
     def blender_take(pid:str,body:BlenderTakeRequest):
         def f():
@@ -346,19 +421,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                         settings=blender.render(body.template,shot['framing'],n,body.format,body.seed,video,variant=body.variant,cancel=lambda:check_cancel(job),progress=report)
                         check_cancel(job)
                         key=blender.publish(root,video,settings,shot['id'],shot['references'])
-                    attached=False;notice=''
-                    try:
-                        _,_,current,latest=context(pid)
-                        current_state=latest.snapshot(body.revision)
-                        current_board=bs.snapshot(body.board_revision)
-                        issues=board.review(current_board,current_state,current)['issues']
-                        if issues:raise ValueError('; '.join(issues))
-                        updated=bs.edit(body.board_revision,{'op':'take','shot':body.shot,'asset':key,'offset':0},current_state,current,guard=lambda:latest.snapshot(body.revision))
-                        attached=True
-                        measured=board.shot_by_id(updated,body.shot)['takes'][-1]['quality']
-                        notice='Take registered; review and select it explicitly.' if measured is not None else 'Take registered, but no qualifying picture-quality window was measured.'
-                    except (ValueError,OSError,RuntimeError,KeyError,subprocess.SubprocessError) as exc:
-                        notice='Rendered asset saved, not attached to shot: '+str(exc)[:160]
+                    attached,notice=attach_generated_take(pid,body,bs,key)
                     with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'asset_id':key,'attached':attached,'notice':notice,'seconds':n/30,'video':f'/api/projects/{pid}/sequence/blender-media/{key}'})
                 except Exception as exc:fail_job(job,exc,started)
             try:executor.submit(worker)

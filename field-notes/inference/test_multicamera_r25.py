@@ -189,6 +189,50 @@ def test_multicamera_caption_workflow(tmp_path):
                     page.locator('#seqBlenderPanel').screenshot(path=str(proof/'r26-blender-provider-wide.png'))
                     page.set_viewport_size({'width':860,'height':720})
                     page.locator('#seqBlenderPanel').screenshot(path=str(proof/'r26-blender-provider-compact.png'))
+                    # HTTP contract fixture, not a neural generation runtime. Exercise
+                    # the actual production API, registry, reference decode and editor.
+                    import importlib.util
+                    spec=importlib.util.spec_from_file_location('comfy_contract_fixture',Path('tests/test_comfy_takes_r29.py').resolve())
+                    fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
+                    fixture_root=tmp_path/'comfy-fixture';fixture_root.mkdir()
+                    encoded,_=fixture.media(fixture_root)
+                    png=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-ss','0.000000000','-i',str(tmp_path/'camera-a.mp4'),'-frames:v','1','-an','-vf','scale=384:216:force_original_aspect_ratio=decrease','-threads','1','-f','image2pipe','-vcodec','png','-'],timeout=15)
+                    with fixture.fixture_server(encoded,png) as (port,log,prompt_id):
+                        folder=fixture_root/'workflows';folder.mkdir()
+                        (folder/'performance.json').write_text(json.dumps(fixture.template()),encoding='utf-8')
+                        env={k:os.environ.get(k) for k in ('SKELL_COMFY_PORT','SKELL_COMFY_WORKFLOWS')}
+                        os.environ.update(SKELL_COMFY_PORT=str(port),SKELL_COMFY_WORKFLOWS=str(folder))
+                        try:
+                            page.locator('#seqRefresh').click();expect(page.locator('#seqStatus')).to_contain_text('revision 3')
+                            page.locator('#seqBoardLoad').click();expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision 4')
+                            page.locator('#seqBoardShotsTab').click()
+                            page.locator('#seqComfyPanel > summary').click()
+                            page.locator('#seqComfyTemplate').select_option('performance')
+                            page.locator('#seqComfyPrompt').fill('Restrained performance portrait')
+                            page.locator('#seqComfySeed').fill('29')
+                            expect(page.locator('#seqComfyRefs')).to_contain_text('Lead reference')
+                            page.locator('#seqComfyGenerate').click()
+                            expect(page.locator('#seqComfyStatus')).to_contain_text('Take registered',timeout=90000)
+                            registered=page.request.get(endpoint+'/production-board').json()['board']
+                            assert registered['revision']==5 and registered['shots'][0]['selected'] is None
+                            new=registered['shots'][0]['takes'][-1]
+                            assert new['asset'].startswith('comfy-') and new['length']==24
+                            assert page.request.get(endpoint).json()['revision']==3
+                            assert log[1][1]['prompt']['1']['inputs']['seed']==29
+                            assert 'Lead reference' in log[1][1]['prompt']['1']['inputs']['text']
+                            media=page.request.get(endpoint+'/comfy-media/'+new['asset']);assert media.ok
+                            dest=proof/'r29-comfy-contract-fixture.mp4';dest.write_bytes(media.body())
+                            metadata=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dest)]))
+                            assert len(metadata['streams'])==1 and int(metadata['streams'][0]['nb_frames'])==24
+                            page.wait_for_function("document.querySelector('#seqComfyVideo').videoWidth>0")
+                            for width,name in [(1280,'wide'),(860,'compact')]:
+                                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                                page.locator('#seqComfyPanel').screenshot(path=str(proof/f'r29-comfy-contract-{name}.png'))
+                                assert page.locator('#seqComfyPanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+                        finally:
+                            for k,value in env.items():
+                                if value is None:os.environ.pop(k,None)
+                                else:os.environ[k]=value
                 finally:
                     for key,value in old_env.items():
                         if value is None:os.environ.pop(key,None)

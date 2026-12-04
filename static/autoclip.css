@@ -288,3 +288,7 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 #seqStemAlignStatus{flex:1;min-width:180px;line-height:1.5;overflow-wrap:anywhere}
 #seqStemAlignStatus:not(:empty){padding:6px 0}
 @media(max-width:760px){#seqScoutPanel .scout-evidence:has(img:not([hidden])){grid-template-columns:minmax(0,1fr)}#seqScoutPanel .scout-evidence img{justify-self:start}}
+
+#seqComfyPanel textarea{resize:vertical;min-height:64px;margin-top:4px}
+#seqComfyPanel #seqComfyRefs{overflow-wrap:anywhere}
+#seqComfyPanel video{max-width:480px}
