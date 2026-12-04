@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 import subprocess
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from studio_media_probe import stamp
 from studio_production_review import picture_metrics
 
@@ -34,6 +34,8 @@ def compare(saved,assets,shot_id,version,*,cancel=lambda:None):
     if len(assigned)>12:raise ValueError('Too many comparison references')
     count=len(shot['takes']);ref_rows=math.ceil(len(assigned)/3)
     sheet=Image.new('RGB',(3*W+24,(ref_rows+count)*(H+44)+16),(17,25,20));draw=ImageDraw.Draw(sheet)
+    try: font=ImageFont.load_default(size=14)
+    except TypeError: font=ImageFont.load_default()  # Pillow < 10.1
     checked=[];results=[]
     def read(row,length=None):
         cancel();asset=assets[row['asset']];path=asset['path'];before=stamp(path)
@@ -44,16 +46,16 @@ def compare(saved,assets,shot_id,version,*,cancel=lambda:None):
     def cell(frame,col,y):sheet.paste(Image.fromarray(frame),(6+col*(W+6),y+24))
     for i,r in enumerate(assigned):
         f=read(r)[0];y=8+(i//3)*(H+44);col=i%3
-        draw.text((6+col*(W+6),y+5),f'Reference {i+1} / {r["kind"]}',fill=(215,236,220));cell(f,col,y)
+        draw.text((6+col*(W+6),y+5),f'Reference {i+1} / {r["kind"]}',fill=(215,236,220),font=font);cell(f,col,y)
     for i,t in enumerate(shot['takes']):
         n=t['length']
         if not 24<=n<=180 or n!=shot['end']-shot['start']:raise ValueError('Invalid take clock')
-        frames=read(t,n);report=picture_metrics(frames,FPS);y=8+(ref_rows+i)*(H+44)
+        frames=read(t,n);report=picture_metrics(frames,FPS,duration=n/30);y=8+(ref_rows+i)*(H+44)
         q=t['quality'];label='unqualified' if q is None else f'quality {q:.2f}'
-        draw.text((6,y+5),f'Take {t["id"]} / {label}'+(' / selected' if shot['selected']==t['id'] else ''),fill=(215,236,220))
+        draw.text((6,y+5),f'Take {t["id"]} / {label}'+(' / selected' if shot['selected']==t['id'] else ''),fill=(215,236,220),font=font)
         indexes=[min(len(frames)-1,int(len(frames)*p)) for p in (1/6,.5,5/6)]
         for col,j in enumerate(indexes):
-            cell(frames[j],col,y);draw.text((6+col*(W+6),y+H+26),f'{j/FPS:.3f}s',fill=(175,193,180))
+            cell(frames[j],col,y);draw.text((6+col*(W+6),y+H+26),f'{j/FPS:.3f}s',fill=(175,193,180),font=font)
         results.append({'id':t['id'],'quality':q,'selected':shot['selected']==t['id'],**report})
     for row,before in checked:
         if stamp(assets[row['asset']]['path'])!=before or version(assets,row['asset'],row['offset'],row['length'])!=row['version']:raise ValueError('Comparison source changed')

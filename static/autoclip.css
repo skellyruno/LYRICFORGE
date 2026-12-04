@@ -307,7 +307,7 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 #seqBasePreviewPanel #seqPreviewAt{flex:1;min-width:100px;accent-color:#80cc98}
 #seqBasePreviewPanel img{display:block;max-width:480px;width:100%;max-height:270px;object-fit:contain;margin:6px auto;border-radius:6px}
 #seqBasePreviewPanel img[hidden],#seqComparePanel img[hidden],#seqVocalTranscript[hidden]{display:none}
-#seqComparePanel img{display:block;width:100%;max-width:744px;height:auto;margin:8px auto;border-radius:5px}
+#seqComparePanel img{display:block;width:100%;max-width:744px;height:auto;max-height:none;object-fit:contain;margin:8px auto;border-radius:5px}
 #seqCompareWarnings{line-height:1.6}
 #seqVocalPanel textarea{width:100%;min-height:80px;resize:vertical}
 #seqVocalTranscript{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0e1611;padding:8px;border:1px solid #35473a;border-radius:6px;font:inherit;font-size:12px;color:#d8e8db}

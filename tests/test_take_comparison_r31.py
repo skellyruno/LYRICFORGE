@@ -23,8 +23,16 @@ def test_actual_frames_and_review(tmp_path):
     b,a,v=fixture(tmp_path);r=c.compare(b,a,1,v)
     assert len(r['takes'])==2 and r['references']==[{'name':'Lead','kind':'character'}]
     assert r['takes'][0]['selected'] and not r['takes'][0]['black_ranges']
-    assert r['takes'][1]['black_ranges']==[[0.,4.]] and r['takes'][1]['still_ranges']
+    assert r['takes'][1]['black_ranges']==[[0.,4.]] and r['takes'][1]['still_ranges']==[[0.,4.]]
     image=Image.open(io.BytesIO(r['image']));assert image.size==(744,553)
     assert image.getpixel((50,60))!=image.getpixel((50,418))
     a['moving']['path'].write_bytes(b'changed')
     with pytest.raises(ValueError,match='changed'):c.compare(b,a,1,v)
+
+
+def test_fractional_take_coverage(tmp_path):
+    b,a,v=fixture(tmp_path);shot=b['shots'][0];shot['end']=91
+    for t in shot['takes']:t['length']=91;t['version']=v(a,t['asset'],0,91)
+    r=c.compare(b,a,1,v)['takes'][1]
+    assert r['still_ranges'] in ([[0.,3.]],[[0.,3.033]])
+    assert all(e<=91/30 for _,e in r['black_ranges']+r['still_ranges'])

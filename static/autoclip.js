@@ -1056,7 +1056,7 @@ async function seqVocalRun(){
 on('seqVocalRun','click',seqVocalRun);on('seqVocalLayer','change',()=>{seqVocalClear();seqDraw();});on('seqVocalLyrics','input',()=>{seqVocalClear();seqVocalSync();seqCueChoices();});
 on('seqVocalCaptions','click',()=>{if(!seqVocalCurrent()||$('seqVocalCaptions').disabled)return;const text=JSON.stringify(seqVocalResult.data.words,null,2);if($('seqCaptionWords').value&&$('seqCaptionWords').value!==text&&!confirm('Replace existing authored caption timings?'))return;$('seqCaptionWords').value=text;if($('seqCaptionStyle').value==='off')$('seqCaptionStyle').value='word-highlight';seqVocalCaption={revision:seqState.revision,epoch:seqEpoch,text};$('seqCaptionStyle').closest('details').open=true;seqCaptionSync();});
 on('seqVocalPlan','click',()=>{if(!seqVocalCurrent()||$('seqVocalPlan').disabled)return;if($('seqPlanLyrics').value.trim()){$('seqVocalStatus').textContent='Clear imported LRC before using reviewed lyric ranges.';return;}$('seqCueTrack').value=seqVocalResult.data.layer;$('seqPlanUseVocal').checked=true;$('seqCuePanel').open=true;seqPlanClear();seqDraw();});
-let seqPreviewKey='',seqPreviewFetching=false;
+let seqPreviewKey='',seqPreviewFetching=false,seqPreviewRequestKey='';
 function seqBaseKey(){return JSON.stringify([studio.id,seqEpoch,seqState?.revision,$('seqFormat').value,$('seqPreviewAt').value]);}
 function seqBasePreviewClear(){seqPreviewKey='';$('seqPreviewImage').hidden=true;$('seqPreviewImage').removeAttribute('src');$('seqPreviewStatus').textContent='';}
 function seqBasePreviewSync(){
@@ -1064,13 +1064,14 @@ function seqBasePreviewSync(){
  slider.max=Math.max(0,(seqState?.state.base.frames||1)-1);slider.disabled=!valid;
  $('seqPreviewTime').textContent=seqSecs(Number(slider.value))+'s';$('seqPreviewLoad').disabled=!valid||seqPreviewFetching;
  if(seqPreviewKey&&seqPreviewKey!==seqBaseKey())seqBasePreviewClear();
+ if(seqPreviewFetching&&seqPreviewRequestKey!==seqBaseKey())$('seqPreviewStatus').textContent='Finishing previous preview…';
 }
 async function seqBasePreview(){
  if(!seqState||$('seqPreviewLoad').disabled)return;
  const key=seqBaseKey(),id=studio.id,revision=seqState.revision,at=Number($('seqPreviewAt').value),format=$('seqFormat').value,root=$('seqPreviewStatus');
- seqBasePreviewClear();seqPreviewFetching=true;seqBasePreviewSync();root.textContent='Decoding base picture…';
+ seqBasePreviewClear();seqPreviewFetching=true;seqPreviewRequestKey=key;seqBasePreviewSync();root.textContent='Decoding base picture…';
  try{const r=await post('/api/projects/'+id+'/sequence/base-preview',{revision,at,format});if(key!==seqBaseKey())return;seqPreviewKey=key;$('seqPreviewImage').src=r.image;$('seqPreviewImage').hidden=false;root.textContent=r.asset+' · source '+seqSecs(r.source_frame)+'s';}
- catch(e){if(key===seqBaseKey())root.textContent=e.message||String(e);}finally{seqPreviewFetching=false;if(id===studio.id)seqBasePreviewSync();}
+ catch(e){if(key===seqBaseKey())root.textContent=e.message||String(e);}finally{seqPreviewFetching=false;seqPreviewRequestKey='';if(key!==seqBaseKey())seqBasePreviewClear();seqBasePreviewSync();}
 }
 on('seqPreviewAt','input',()=>{seqBasePreviewClear();seqBasePreviewSync();});on('seqPreviewLoad','click',seqBasePreview);on('seqFormat','change',seqBasePreviewSync);
 let seqProductionPlan=null;

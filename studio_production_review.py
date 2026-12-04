@@ -30,16 +30,23 @@ def phrase_cues(words, phrase, *, fps=30, nth=1, edge='start', offset=0):
     return max(0,math.floor(t*fps+.5)+offset)
 
 
-def _runs(mask, minimum, fps):
+def _runs(mask, minimum, fps, coverage, *, end_extra=0):
     edges=np.flatnonzero(np.diff(np.r_[False,mask,False].astype(np.int8)))
-    return [[round(int(a)/fps,3),round(int(b)/fps,3)] for a,b in edges.reshape(-1,2) if b-a>=minimum]
+    ranges=[]
+    for a,b in edges.reshape(-1,2):
+        start=int(a)/fps; end=min(coverage,(int(b)+end_extra)/fps)
+        if end-start>=minimum-1e-9:ranges.append([round(start,3),round(end,3)])
+    return ranges
 
 
-def picture_metrics(frames, fps=8):
+def picture_metrics(frames, fps=8, *, duration=None):
     """Sampled heuristics: detect black gaps, whole-frame freezes and strong cuts."""
     x=np.asarray(frames)
     if x.dtype!=np.uint8 or x.ndim!=4 or x.shape[-1]!=3 or not len(x) or min(x.shape[1:3])<1 or type(fps) is not int or not 1<=fps<=30:
         raise ValueError('Expected sampled RGB frames')
+    if duration is not None and (type(duration) not in (int,float) or not math.isfinite(duration) or duration<=0):
+        raise ValueError('Invalid sampled picture duration')
+    coverage=min(len(x)/fps,duration) if duration is not None else len(x)/fps
     # Per-tile max of mean RGB change: a moving small subject is not a freeze.
     h,w=x.shape[1:3]; gy,gx=min(4,h),min(4,w)
     ys=np.linspace(0,h,gy+1,dtype=int); xs=np.linspace(0,w,gx+1,dtype=int)
@@ -53,9 +60,9 @@ def picture_metrics(frames, fps=8):
         motion.extend(np.max(tiles,axis=0))
         cuts.extend(np.flatnonzero(delta.mean(axis=(1,2,3))>40)+max(1,start))
     movement=np.asarray(motion)
-    return {'sample_fps':fps,'samples':len(x),'black_ranges':_runs(black,math.ceil(.5*fps),fps),
-            'still_ranges':_runs(np.r_[False,movement<.7],3*fps,fps),
-            'cut_candidates':[round(int(i)/fps,3) for i in cuts],
+    return {'sample_fps':fps,'samples':len(x),'black_ranges':_runs(black,.5,fps,coverage),
+            'still_ranges':_runs(movement<.7,3.,fps,coverage,end_extra=1),
+            'cut_candidates':[round(int(i)/fps,3) for i in cuts if int(i)/fps<coverage],
             'notice':'Heuristic flags; intentional dark shots and holds require visual review.'}
 
 
@@ -71,7 +78,7 @@ def review(video, sheet, *, allow_silent=False):
     # Pad rather than stretch, sample at 8 fps; 64x36 keeps memory under 100 MiB.
     raw=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-threads','1','-i',str(video),'-an','-vf','fps=8,scale=64:36:force_original_aspect_ratio=decrease,pad=64:36:(ow-iw)/2:(oh-ih)/2','-f','rawvideo','-pix_fmt','rgb24','-'],timeout=120)
     frames=np.frombuffer(raw,np.uint8).reshape(-1,36,64,3)
-    report=picture_metrics(frames); report.update(duration=duration,width=v['width'],height=v['height'],audio_present=any(s['codec_type']=='audio' for s in meta['streams']))
+    report=picture_metrics(frames,duration=duration); report.update(duration=duration,width=v['width'],height=v['height'],audio_present=any(s['codec_type']=='audio' for s in meta['streams']))
     report['errors']=[] if report['audio_present'] or allow_silent else ['Missing audio stream']
     if report['audio_present']:
         audio=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-i',str(video),'-map','0:a:0','-vn','-t',str(duration),'-ac','1','-ar','8000','-f','f32le','-'],timeout=90)

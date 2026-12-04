@@ -264,7 +264,10 @@ def test_multicamera_caption_workflow(tmp_path):
                             page.wait_for_function("document.querySelector('#seqCompareImage').naturalWidth>0")
                             for width,name in [(1280,'wide'),(860,'compact')]:
                                 page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
-                                page.locator('#seqComparePanel').screenshot(path=str(proof/f'r31-take-comparison-{name}.png'))
+                                geometry=page.locator('#seqCompareImage').evaluate('(e)=>({w:e.clientWidth,h:e.clientHeight,nw:e.naturalWidth,nh:e.naturalHeight,available:e.parentElement.clientWidth})')
+                                assert geometry['w']>=min(geometry['available']-32,geometry['nw'])-4
+                                assert abs(geometry['w']/geometry['h']-geometry['nw']/geometry['nh'])<.02,geometry
+                                page.locator('#seqComparePanel').screenshot(path=str(proof/f'r32-take-comparison-{name}.png'))
                                 assert page.locator('#seqComparePanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
                             assert page.request.get(endpoint+'/production-board').json()['board']==registered
                             assert log[1][1]['prompt']['1']['inputs']['seed']==29
@@ -327,3 +330,32 @@ def test_multicamera_caption_workflow(tmp_path):
             for job in jobs.values():
                 if job['status']=='rendering':job['cancel']=True
         executor.shutdown(wait=True,cancel_futures=True)
+
+
+def test_base_preview_request_lifecycle():
+    # Exercise the actual editor code in Node with a delayed request and a
+    # project/epoch switch. No full-app screenshot or native inference claim.
+    source=Path('static/autoclip.js').read_text(encoding='utf-8')
+    section=source[source.index("let seqPreviewKey="):source.index("on('seqPreviewAt','input'")]
+    harness="""
+const assert=require('node:assert/strict');
+const els={};const $=id=>els[id]??=({value:'0',disabled:false,hidden:true,removeAttribute(k){delete this[k]}});
+$('seqFormat').value='720p';
+let studio={id:'old',busy:false},seqEpoch=1,seqState={revision:1,state:{base:{frames:120}}},seqBusy=false;
+const seqSecs=n=>n/30;let resolve,reject;const post=()=>new Promise((a,b)=>{resolve=a;reject=b});
+"""+section+"""
+(async()=>{
+ seqBasePreviewSync();const old=seqBasePreview();assert($('seqPreviewLoad').disabled);
+ studio.id='new';++seqEpoch;seqBasePreviewSync();assert($('seqPreviewLoad').disabled);
+ assert.match($('seqPreviewStatus').textContent,/previous/);
+ resolve({image:'old',asset:'old',source_frame:0});await old;
+ assert(!$('seqPreviewLoad').disabled);assert($('seqPreviewImage').hidden);assert.equal($('seqPreviewStatus').textContent,'');
+ const next=seqBasePreview();resolve({image:'new',asset:'new',source_frame:0});await next;
+ assert.equal($('seqPreviewImage').src,'new');assert(!$('seqPreviewLoad').disabled);
+ const failed=seqBasePreview();reject(Error('network'));await failed;
+ assert.match($('seqPreviewStatus').textContent,/network/);assert(!$('seqPreviewLoad').disabled);
+ const stale=seqBasePreview();$('seqPreviewAt').value='30';seqBasePreviewSync();resolve({image:'stale',asset:'new',source_frame:0});await stale;
+ assert($('seqPreviewImage').hidden);assert(!$('seqPreviewLoad').disabled);
+})().catch(e=>{throw e});
+"""
+    subprocess.run(['node','-'],input=harness,text=True,check=True,timeout=20)

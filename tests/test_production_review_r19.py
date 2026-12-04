@@ -16,7 +16,7 @@ def test_picture_review_chunk_boundary():
     r=qc.picture_metrics(x)
     assert [2.,3.] in r['black_ranges']
     assert 32.0 in r['cut_candidates']
-    assert [3.125,32.] in r['still_ranges']
+    assert [3.,32.] in r['still_ranges']
     assert not qc.picture_metrics(np.full((1,16,32,3),100,np.uint8))['still_ranges']
 
 def test_real_review(tmp_path):
@@ -27,3 +27,19 @@ def test_real_review(tmp_path):
     assert len(r['sheet_times'])==8
     with Image.open(sheet) as im: assert im.size==(1280,404)
     with pytest.raises(FileExistsError): qc.review(movie,sheet)
+
+
+@pytest.mark.parametrize('fps',[1,8,24,30])
+def test_exact_three_second_freeze(fps):
+    x=np.full((3*fps,16,32,3),100,np.uint8)
+    assert qc.picture_metrics(x,fps)['still_ranges']==[[0.,3.]]
+    assert not qc.picture_metrics(x,fps,duration=2.99)['still_ranges']
+
+
+def test_sampled_ranges_do_not_exceed_media_clock():
+    x=np.zeros((8,16,32,3),np.uint8)
+    assert qc.picture_metrics(x,duration=.91)['black_ranges']==[[0.,.91]]
+    assert not qc.picture_metrics(x[:4],duration=.49)['black_ranges']
+    assert qc.picture_metrics(x[:4],duration=1.)['black_ranges']==[[0.,.5]]
+    for d in (0,-1,float('inf'),float('nan'),True):
+        with pytest.raises(ValueError):qc.picture_metrics(x,duration=d)
