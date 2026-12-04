@@ -197,7 +197,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             import studio_cinematic_tracks as curves
             _,_,_,store=context(pid);store.snapshot(body.revision)
             scene_kit.validate(body.scene)
-            if body.scene['schema']==3:raise ValueError('Use the 3D Scene Stage for editable objects')
+            if body.scene['schema'] in (3,4):raise ValueError('Use the native stage/character renderer')
             scene=curves.from_legacy(body.scene) if body.scene.get('schema')==1 else curves.validate(body.scene)
             result={'scene':scene,'fields':list(curves.FIELDS),'samples':curves.samples(scene),'revision':body.revision}
             store.snapshot(body.revision)
@@ -209,7 +209,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             from studio_cinematic_track_review import review
             _,_,a,store=context(pid);state=store.snapshot(body.revision)
             scene_kit.validate(body.scene)
-            if body.scene['schema']==3:raise ValueError('Use the 3D Scene Stage for editable objects')
+            if body.scene['schema'] in (3,4):raise ValueError('Use the native stage/character renderer')
             result=review(state,a,body.scene,body.music_layer,body.at,body.channels,body.radius)
             store.snapshot(body.revision)
             return {**result,'revision':body.revision}
@@ -651,7 +651,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             scene=scene_kit.validate(body.scene)
             backend=scene_kit.configured_backend()
             if backend is None:raise ValueError('Optional local scene renderer is not configured')
-            if scene['schema']==3 and not stage_scene.supported(backend):raise ValueError('Install a stage-capable native renderer (R18 or newer)')
+            if scene['schema'] in (3,4) and not stage_scene.supported(backend):raise ValueError('Install a stage-capable native renderer (R18 or newer)')
             w,h=scene_kit.render_size(scene,body.format);ident=scene_kit.scene_id(scene,w,h)
             selected=selection(state,a,scene,body.music_layer,body.at) if directed else None
             if not directed and ident in a:raise ValueError('This immutable take already exists; choose it in the picture asset list')

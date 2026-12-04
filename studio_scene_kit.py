@@ -4,6 +4,7 @@ Independent camera, mechanical phase and light keyframes. Optional local EGL bac
 from pathlib import Path
 import studio_cinematic_tracks as tracks
 import studio_stage_scene as stage
+import studio_sentinel as sentinel
 import json, math, os, struct, subprocess, tempfile, hashlib, time, re
 TEMPLATES={'chamber','lock','seal'}
 FIELDS={'camera':(0.,2.),'angle':(0.,1.),'motion':(0.,2.),'exposure':(.25,2.),'light':(.1,2.),'atmosphere':(0.,2.)}
@@ -28,6 +29,7 @@ def render_size(scene,quality):
     return w,h
 ROOT=Path(__file__).resolve().parent/'cinematic_scenes'
 def validate(scene):
+    if isinstance(scene,dict) and scene.get("schema")==4:return sentinel.validate(scene)
     if isinstance(scene,dict) and scene.get("schema")==3:return stage.validate(scene)
     if isinstance(scene,dict) and scene.get("schema")==2:return tracks.validate(scene)
     if not isinstance(scene,dict) or set(scene)!={'schema','template','frames','fps','keys'} or type(scene['schema']) is not int or scene['schema']!=1 or not isinstance(scene['template'],str) or scene['template'] not in TEMPLATES:raise ValueError('Invalid scene template')
@@ -45,7 +47,7 @@ def validate(scene):
 
 def sample(scene,frame):
     validate(scene)
-    if scene["schema"]==3:raise ValueError("Use the stage viewport for editable objects")
+    if scene["schema"] in (3,4):raise ValueError("Use native stage/character rendering for this scene")
     if scene["schema"]==2:return tracks.sample(scene,frame)
     if type(frame) is not int or not 0<=frame<scene['frames']:raise ValueError('Frame outside scene')
     for a,b in zip(scene['keys'],scene['keys'][1:]):
@@ -60,7 +62,8 @@ def scene_id(scene,width,height):
     source=(ROOT/(scene['template']+'.frag')).read_bytes()+(ROOT/'renderer.c').read_bytes()
     # Keep take identity tied to the bundled Windows implementation as well.
     if (ROOT/'renderer-wgl.h').is_file():source+=(ROOT/'renderer-wgl.h').read_bytes()
-    if scene['schema']==3:source+=Path(stage.__file__).read_bytes()
+    if scene['schema'] in (3,4):source+=Path(stage.__file__).read_bytes()
+    if scene['schema']==4:source+=Path(sentinel.__file__).read_bytes()
     return 'scene-'+hashlib.sha256(json.dumps([scene,width,height],sort_keys=True,separators=(',',':')).encode()+source).hexdigest()[:16]
 
 def render(scene,out,*,backend,width=1280,height=720,timeout=600,cancel=None,progress=None,stage_payload=None):
@@ -68,11 +71,11 @@ def render(scene,out,*,backend,width=1280,height=720,timeout=600,cancel=None,pro
     if (width,height) not in FORMATS or width*height*scene['frames']>MAX_PIXELS:raise ValueError('Scene exceeds render budget')
     backend=Path(backend).resolve(strict=True);out=Path(out);out.parent.mkdir(parents=True,exist_ok=True)
     if out.exists() or out.is_symlink():raise FileExistsError('Refusing to overwrite existing scene media')
-    is_stage=scene['schema']==3
+    is_stage=scene['schema'] in (3,4)
     if is_stage and not stage.supported(backend):raise ValueError('Install a stage-capable native renderer (R18 or newer)')
-    payload=stage.payload(scene) if is_stage else tracks.renderer_payload(scene) if scene['schema']==2 else b''.join(struct.pack('=6f',*sample(scene,i)) for i in range(scene['frames']))
+    payload=sentinel.payload(scene) if scene['schema']==4 else stage.payload(scene) if is_stage else tracks.renderer_payload(scene) if scene['schema']==2 else b''.join(struct.pack('=6f',*sample(scene,i)) for i in range(scene['frames']))
     if stage_payload is not None:
-        if not is_stage or type(stage_payload) is not bytes or len(stage_payload)!=scene['frames']*109*4:
+        if scene['schema']!=3 or type(stage_payload) is not bytes or len(stage_payload)!=scene['frames']*109*4:
             raise ValueError('Invalid internal directed stage payload')
         payload=stage_payload
     child_options={'creationflags':getattr(subprocess,'CREATE_NO_WINDOW',0)} if os.name=='nt' else {}
