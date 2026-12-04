@@ -292,6 +292,60 @@ def test_multicamera_caption_workflow(tmp_path):
                                 page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
                                 page.locator('#seqComfyPanel').screenshot(path=str(proof/f'r29-comfy-contract-{name}.png'))
                                 assert page.locator('#seqComfyPanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+                            # New R35 campaign: two real HTTP-conformed takes, not neural inference.
+                            # Archive the earlier audition board instead of destroying its choices.
+                            timeline_before=page.request.get(endpoint).json()['state']
+                            commands=[
+                                {'op':'archive'},
+                                {'op':'save_plan','layer':'score','style':'performance','shots':[
+                                    {'start':0,'end':24,'framing':'wide','motion':'flow'},
+                                    {'start':24,'end':48,'framing':'medium','motion':'accent'},
+                                    {'start':48,'end':240,'framing':'wide','motion':'flow'}]},
+                                {'op':'reference','id':'lead','name':'Lead reference','kind':'character','asset':'camera-a','frame':0},
+                                {'op':'assign','shot':1,'references':['lead']},
+                                {'op':'assign','shot':2,'references':['lead']}]
+                            rev=registered['revision']
+                            for command in commands:
+                                response=page.request.post(endpoint+'/production-board',data={'revision':3,'board_revision':rev,'command':command})
+                                assert response.ok,response.text()
+                                rev=response.json()['board']['revision']
+                            config={'revision':3,'board_revision':rev,'direction':'Slow camera and restrained performance','seed':35,'limit':2}
+                            preview=page.request.post(endpoint+'/generation-campaign',data=config)
+                            assert preview.ok,preview.text()
+                            queued=preview.json()
+                            assert [x['shot'] for x in queued['jobs']]==[1,2] and queued['frames']==48,queued
+                            stale=page.request.post(endpoint+'/generation-campaign',data={**config,'plan_id':'0'*64})
+                            assert stale.status==409,stale.text()
+                            page.locator('#seqBoardLoad').click()
+                            expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision '+str(rev))
+                            page.locator('#seqCampaignPanel > summary').click()
+                            page.locator('#seqCampaignDirection').fill(config['direction'])
+                            page.locator('#seqCampaignSeed').fill('35')
+                            page.locator('#seqCampaignLimit').select_option('2')
+                            page.locator('#seqCampaignReview').click()
+                            expect(page.locator('#seqCampaignStatus')).to_contain_text('2 queued')
+                            expect(page.locator('#seqCampaignRun')).to_be_enabled()
+                            for width,name in [(1280,'wide'),(860,'compact')]:
+                                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                                panel=page.locator('#seqCampaignPanel')
+                                assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+                                panel.screenshot(path=str(proof/f'r35-generation-campaign-{name}.png'))
+                            count_before=len(log)
+                            page.locator('#seqCampaignRun').click()
+                            expect(page.locator('#seqCampaignStatus')).to_contain_text('2 completed',timeout=120000)
+                            after_campaign=page.request.get(endpoint+'/production-board').json()['board']
+                            assert after_campaign['revision']==rev+2
+                            for shot in after_campaign['shots'][:2]:
+                                assert shot['selected'] is None and len(shot['takes'])==1
+                                assert shot['takes'][0]['asset'].startswith('comfy-') and shot['takes'][0]['length']==24
+                            assert page.request.get(endpoint).json()['state']==timeline_before
+                            prompts=[x[1]['prompt']['1']['inputs'] for x in log[count_before:] if x[0]=='prompt']
+                            assert len(prompts)==2 and [p['seed'] for p in prompts]==[x['seed'] for x in queued['jobs']]
+                            assert all('1: character Lead reference' in p['text'] for p in prompts)
+                            resumed=page.request.post(endpoint+'/generation-campaign',data={**config,'board_revision':rev+2})
+                            assert resumed.ok,resumed.text()
+                            assert resumed.json()['jobs']==[],resumed.json()
+                            (proof/'r35-campaign-plan.json').write_text(json.dumps(queued,indent=2),encoding='utf-8')
                         finally:
                             for k,value in env.items():
                                 if value is None:os.environ.pop(k,None)
