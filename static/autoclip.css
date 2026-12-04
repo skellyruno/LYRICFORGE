@@ -292,3 +292,10 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 #seqComfyPanel textarea{resize:vertical;min-height:64px;margin-top:4px}
 #seqComfyPanel #seqComfyRefs{overflow-wrap:anywhere}
 #seqComfyPanel video{max-width:480px}
+
+/* A consistent review surface for every completed sequence, not just tracked shots. */
+#seqOutput:not(:empty){display:grid;gap:8px;margin-top:12px;padding:12px;border:1px solid var(--line,#35473a);border-radius:7px;background:#121b15;min-width:0}
+#seqOutput p{margin:0;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#seqOutput .sequence-export-preview{display:block;width:100%;max-width:960px;max-height:420px;background:#090d0b;border-radius:6px;justify-self:center}
+#seqOutput .sequence-export-links{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+#seqOutput .sequence-export-links a{font-size:12px}

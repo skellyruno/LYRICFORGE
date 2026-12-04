@@ -13,6 +13,8 @@ import studio_cinematic_effects as effects
 
 SCHEMA=1
 HISTORY=24
+STORE_LIMIT=4_000_000
+MAX_SOURCE_FRAMES=24*60*60*30
 MAX_LAYERS=12
 LOCK=threading.RLock()
 SFX={'pop','whoosh','riser','impact'}
@@ -26,8 +28,10 @@ def gain(n):
     return float(n)
 
 def version(asset):
-    p=Path(asset['path']); s=p.stat()
-    if not p.is_file() or p.is_symlink():raise ValueError('Invalid media')
+    p=Path(asset['path'])
+    if not p.is_file() or p.is_symlink():raise ValueError('Missing or invalid media')
+    try:s=p.stat()
+    except OSError as exc:raise ValueError('Missing or invalid media') from exc
     return [str(p.resolve()),s.st_size,s.st_mtime_ns]
 
 def initial(assets):
@@ -43,8 +47,11 @@ def validate(state,assets,*,check_versions=True):
     if len(state['layers'])>MAX_LAYERS or len(state['transitions'])>32:raise ValueError('Too many layers or transitions')
     def bounds(asset,start,n,kind):
         if asset not in assets or not assets[asset].get(kind):raise ValueError(f'Missing or incompatible asset: {asset}')
-        integer(start,0,tl.MAX_FRAMES);integer(n,1,tl.MAX_FRAMES)
-        if start+n>tl.duration_frames(assets[asset]['duration']):raise ValueError('Media range exceeds available footage')
+        # Timeline length and source seek range are independent clocks.
+        integer(n,1,tl.MAX_FRAMES)
+        source_frames=min(MAX_SOURCE_FRAMES,tl.duration_frames(assets[asset]['duration']))
+        integer(start,0,source_frames-1)
+        if start+n>source_frames:raise ValueError('Media range exceeds available footage or 24-hour source budget')
         if 'approved_range' in assets[asset]:
             lo,hi=assets[asset]['approved_range']
             if start<lo or start+n>hi:raise ValueError('Media range exceeds reviewed footage interval')
@@ -161,7 +168,7 @@ class Store:
     def __init__(self,folder,assets):self.path=Path(folder)/'sequence-v3.json';self.assets=assets
     def _load(self):
         if self.path.exists():
-            if self.path.is_symlink() or self.path.stat().st_size>4_000_000:raise ValueError('Invalid sequence storage')
+            if self.path.is_symlink() or self.path.stat().st_size>STORE_LIMIT:raise ValueError('Invalid sequence storage')
             d=json.loads(self.path.read_text(encoding='utf-8'))
             if d.get('schema')!=SCHEMA:raise ValueError('Unsupported sequence schema')
             return d
@@ -169,17 +176,25 @@ class Store:
         self._write(d)
         return d
     def _write(self,d):
+        # Do not publish a project that its own loader will refuse to open.
+        # Keep the nearest undo/redo entries, pruning oldest only as required.
+        def encode():return json.dumps(d,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode('utf-8')
+        payload=encode()
+        while len(payload)>STORE_LIMIT:
+            history=max(('undo','redo'),key=lambda k:len(d[k]))
+            if not d[history]:raise ValueError('Current sequence exceeds storage budget; previous project preserved')
+            d[history].pop(0);d['history_limited']=True;payload=encode()
         fd,tmp=tempfile.mkstemp(prefix='.sequence-',dir=self.path.parent)
         try:
-            with os.fdopen(fd,'w',encoding='utf-8') as f:json.dump(d,f,ensure_ascii=False,allow_nan=False);f.flush();os.fsync(f.fileno())
+            with os.fdopen(fd,'wb') as f:f.write(payload);f.flush();os.fsync(f.fileno())
             os.replace(tmp,self.path)
         finally:Path(tmp).unlink(missing_ok=True)
     def view(self,d):
         # Paths are internal and not exposed to the browser.
         s=copy.deepcopy(d['state']);s.pop('media',None)
         try:validate(d['state'],self.assets);error=''
-        except ValueError as e:error=str(e)
-        return {'revision':d['revision'],'state':s,'can_undo':bool(d['undo']),'can_redo':bool(d['redo']),'media_error':error}
+        except (ValueError,OSError) as e:error=str(e)
+        return {'revision':d['revision'],'state':s,'can_undo':bool(d['undo']),'can_redo':bool(d['redo']),'media_error':error,**({'history_limited':True} if d.get('history_limited') else {})}
     def get(self):
         with LOCK:return self.view(self._load())
     def snapshot(self,revision):

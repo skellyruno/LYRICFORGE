@@ -1,0 +1,20 @@
+# R30 — cross-program reliability, media performance and export review
+
+Baseline R29 dd23f5b73fa17e1ddb16eed75bd3653984f94682: exact cinematic scene suite 105 passed in 170.36s, all three PR workflows succeeded. Inspected actual wide and compact ComfyUI contract editor captures. Reused verified cached Dec 1 Quick4 source kit SHA256 635863f6d0787e7a8e86e68a7036781f08eb22c4993ba57593f2b195927a4c9d. Browser-based Motion is not a JUCE plugin.
+
+## Implemented
+- Cache project media metadata per router, keyed by resolved file path, size, mtime, ctime and inode. Bounded 256 entries; independent returned metadata, no cached failures, recheck before and after inspection. Reduces repeated ffprobe work across ordinary sequence requests; not a render acceleration or persistent cache.
+- Keep 30-minute timeline duration and 96-piece limit unchanged, but permit independent source offsets within the media duration, approved range, and 24-hour source budget. Long-footage references can now reach the existing assembly and overlay path.
+- Atomic project writes enforce the same 4 MB limit as loading. Preserve current state and nearest undo/redo entries, prune distant entries only when required, expose history-limited notice. Normal history cap still 24. A current state alone exceeding the limit is rejected without replacing the previous project. Existing on-disk schema remains readable; no automatic salvage of previously oversized files.
+- Detect missing assets in sequence view and keep reset recovery available. Prevent stale editing controls after load errors and during busy jobs.
+- Reuse canonical packet presentation clock checker in FCP7 XML inspection, native export and generated-take registry. Validate B-frame reordered PTS, complete frame count and zero origin; export verifies stereo 48k audio, start timestamp and duration. This is not a full stream decode or perceptual QC; existing optional deep review remains.
+- Stage video, VTT, optional ASS and credits together on the same volume. Final MP4 is publication marker; sidecars inaccessible until marker exists. Verify source versions again after optional reviews; cancel or failed review before publication leaves no discoverable output. Roll back newly moved files if publication fails. Unique job IDs; no existing exports replaced. This is not a power-loss-atomic filesystem transaction; abrupt termination may leave hidden staging or orphan sidecars, not a published incomplete bundle.
+- When burning authored/aligned captions, create VTT from the same canonical grouped frame clock as ASS; escape markup. Legacy caption-off VTT unchanged.
+- Every completed sequence has a native video playback surface, revision label, packet-clock review and wrapping download controls. Preserve tracking and participant reports.
+- Generated-take clock proof cached with the media version. Preserve Blender/Comfy provider storage and existing job paths.
+
+## Evidence
+Five focused helper tests passed locally on exact source/test blobs (0.59s). Actual FFmpeg media and packet metadata, cache invalidation/isolation, mutation rejection, clock rounding, cancellation, incomplete publication and simulated disk error. On eight actual previous CI output videos, three uncached inspection passes (24 probes) took 1.9053s; cache cold pass (eight probes) 0.5382s plus two warm passes (16 hits) 0.00099s. This is a small local metadata benchmark, not an app-wide speed claim. Added regression for a real >30-minute source, actual render and pixels, missing media/reset, bounded history, caption alignment, failed review publication, plus wide and compact actual export-review browser captures. Integrated R30 CI and captures pending at commit. Main unchanged.
+
+## Remaining
+Real ComfyUI neural execution, identity consistency, GPU and full-length output performance remain unverified; installed PyTorch reports CPU only and no ComfyUI runtime/models were found. Actual Premiere and Resolve host imports, final Cycles quality and vocal alignment remain unverified. Reference source and previously verified engines preserved; no new downloads or duplicated generation/render engines.

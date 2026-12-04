@@ -19,6 +19,8 @@ import studio_scene_assets as cinematic_assets
 import studio_stage_scene as stage_scene
 import studio_cinematic_board as board
 import studio_blender_takes as blender
+import studio_export_bundle as export_bundle
+from studio_media_probe import cached_probe
 import studio_comfy_takes as comfy
 SEQUENCE_FORMATS={**FORMATS,'2160p':(3840,2160)}
 
@@ -121,6 +123,7 @@ class CinematicTrackRequest(BaseModel):
 
 def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_media,register_job,executor,jobs,job_lock,fail_job,check_cancel,sanitize_settings):
     router=APIRouter(prefix='/api/projects/{pid}/sequence')
+    inspect_media=cached_probe(probe_media)
     def context(pid):
         data=read_project(pid);root=project_dir(pid)
         if data.get('kind')!='clip_source' or data.get('status')!='ready':raise HTTPException(409,'Finish recording analysis first')
@@ -129,7 +132,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         def asset(path,keys=(),music=False):
             path=Path(path)
             if not path.is_file() or path.is_symlink():raise ValueError('Missing media')
-            info=probe_media(path)
+            info=inspect_media(path)
             if not info.get('has_audio') and not info.get('has_video'):raise ValueError('Unreadable media')
             return {'path':path,'duration':float(info['duration']),'has_audio':bool(info.get('has_audio')),'has_video':bool(info.get('has_video')),'music':music,'keywords':list(keys)}
         assets={'source':asset(source)}
@@ -613,41 +616,44 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         def f():
             root,data,a,store=context(pid);s=store.snapshot(body.revision)
             if body.format=='2160p' and any(x['kind'] in ('tracked','participant','editorial') for x in s['layers']):raise ValueError('Use 1080p for tracking, participant and editorial layers until UHD validation is complete')
-            words=tl.remap_words(data.get('original_words') or [],s['base']);caption_ass=None
+            words=tl.remap_words(data.get('original_words') or [],s['base']);caption_ass=None;caption_vtt=None
             w,h=SEQUENCE_FORMATS[body.format]
             if body.caption_style!='off':
-                from studio_cinematic_captions import build
+                from studio_cinematic_captions import build,build_vtt
                 if body.caption_words:words=body.caption_words
                 caption_ass=build(words,s['base']['frames'],w,h,body.caption_style)
-            settings=sanitize_settings(data.get('settings') or {});job=register_job(pid,'sequence',settings);out=root/f'sequence-{job}.mp4'
+                caption_vtt=build_vtt(words,s['base']['frames'])
+            settings=sanitize_settings(data.get('settings') or {});job=register_job(pid,'sequence',settings);destination=root/f'sequence-{job}.mp4'
             def worker():
                 started=time.monotonic()
                 try:
                     def progress(n):
                         with job_lock:jobs[job].update(stage='timeline_render',progress=min(99,n))
-                    encoding=renderer.render(s,a,out,width=w,height=h,cancel=lambda:check_cancel(job),progress=progress,encoder=body.encoder,**({'caption_ass':caption_ass} if caption_ass else {}))
-                    if not isinstance(encoding,dict):encoding={}
-                    if body.review_picture:
-                        from studio_sequence_visual_review import review
-                        encoding['visual_review']=review(out,s,a,w,h,cancel=lambda:check_cancel(job))
-                    if body.deep_review:
-                        from studio_sequence_deep_review import review as deep_review
-                        with job_lock:jobs[job].update(stage='export_quality_review',progress=99)
-                        encoding['deep_review']=deep_review(out,s['base']['frames'],cancel=lambda:check_cancel(job))
-                    check_cancel(job);caption=out.with_suffix('.vtt');temp=caption.with_suffix('.tmp')
-                    try:temp.write_text(edit.to_vtt(edit.cues_from_words(words)),encoding='utf-8');os.replace(temp,caption)
-                    finally:temp.unlink(missing_ok=True)
-                    if caption_ass:
-                        path=out.with_suffix('.ass');temp=path.with_suffix('.ass.tmp')
-                        try:temp.write_text(caption_ass,encoding='utf-8');os.replace(temp,path)
+                    with export_bundle.workspace(destination,cancel=lambda:check_cancel(job)) as out:
+                        encoding=renderer.render(s,a,out,width=w,height=h,cancel=lambda:check_cancel(job),progress=progress,encoder=body.encoder,**({'caption_ass':caption_ass} if caption_ass else {}))
+                        if not isinstance(encoding,dict):encoding={}
+                        if body.review_picture:
+                            from studio_sequence_visual_review import review
+                            encoding['visual_review']=review(out,s,a,w,h,cancel=lambda:check_cancel(job))
+                        if body.deep_review:
+                            from studio_sequence_deep_review import review as deep_review
+                            with job_lock:jobs[job].update(stage='export_quality_review',progress=99)
+                            encoding['deep_review']=deep_review(out,s['base']['frames'],cancel=lambda:check_cancel(job))
+                        check_cancel(job);caption=out.with_suffix('.vtt');temp=caption.with_suffix('.tmp')
+                        try:temp.write_text(caption_vtt if caption_vtt is not None else edit.to_vtt(edit.cues_from_words(words)),encoding='utf-8');os.replace(temp,caption)
                         finally:temp.unlink(missing_ok=True)
-                        encoding['styled_captions']=f'/api/projects/{pid}/sequence/output/{job}.ass'
-                    credits=documentary.credits(s,a)
-                    if credits['footage']:
-                        path=out.with_suffix('.json');temp=path.with_suffix('.tmp')
-                        try:temp.write_text(json.dumps(credits,ensure_ascii=False,indent=2),encoding='utf-8');os.replace(temp,path)
-                        finally:temp.unlink(missing_ok=True)
-                        encoding['credits']=f'/api/projects/{pid}/sequence/output/{job}.json'
+                        if caption_ass:
+                            path=out.with_suffix('.ass');temp=path.with_suffix('.ass.tmp')
+                            try:temp.write_text(caption_ass,encoding='utf-8');os.replace(temp,path)
+                            finally:temp.unlink(missing_ok=True)
+                            encoding['styled_captions']=f'/api/projects/{pid}/sequence/output/{job}.ass'
+                        credits=documentary.credits(s,a)
+                        if credits['footage']:
+                            path=out.with_suffix('.json');temp=path.with_suffix('.tmp')
+                            try:temp.write_text(json.dumps(credits,ensure_ascii=False,indent=2),encoding='utf-8');os.replace(temp,path)
+                            finally:temp.unlink(missing_ok=True)
+                            encoding['credits']=f'/api/projects/{pid}/sequence/output/{job}.json'
+                        seq.validate(s,a)
                     with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'video':f'/api/projects/{pid}/sequence/output/{job}.mp4','captions':f'/api/projects/{pid}/sequence/output/{job}.vtt','revision':body.revision,'seconds':s['base']['frames']/30,**encoding})
                 except Exception as exc:fail_job(job,exc,started)
             try:executor.submit(worker)
@@ -656,8 +662,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         return respond(f)
     @router.get('/output/{filename}')
     def output(pid:str,filename:str):
-        if not re.fullmatch('[a-f0-9]{32}\\.(mp4|vtt|ass|json)',filename):raise HTTPException(404,'Unknown export')
-        p=project_dir(pid)/('sequence-'+filename)
-        if not p.is_file() or p.is_symlink():raise HTTPException(404,'Export is not ready')
+        p=export_bundle.available(project_dir(pid),filename)
+        if p is None:raise HTTPException(404,'Export is not ready')
         return FileResponse(p,media_type={'.mp4':'video/mp4','.vtt':'text/vtt','.ass':'text/plain','.json':'application/json'}[p.suffix],filename='SkellyMotion-Sequence'+p.suffix)
     return router

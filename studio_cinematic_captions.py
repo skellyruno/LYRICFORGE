@@ -75,3 +75,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             parts=[x['text'] if j!=i else r'{\c&H88F49C&}'+x['text']+r'{\c&HFFFFFF&}' for j,x in enumerate(group)]
             event(w['start'],w['end'],' '.join(parts));cursor=w['end']
     return head+'\n'.join(events)+'\n'
+
+
+def build_vtt(words,frames):
+    """Plain caption companion with the same grouped 30fps timings as ASS."""
+    from html import escape
+    def clock(f):
+        ms=f*1000//30;h,ms=divmod(ms,3600000);m,ms=divmod(ms,60000);s,ms=divmod(ms,1000)
+        return f'{h:02}:{m:02}:{s:02}.{ms:03}'
+    return 'WEBVTT\n\n'+''.join(f"{clock(g[0]['start'])} --> {clock(g[-1]['end'])}\n"+escape(' '.join(w['text'] for w in g),quote=False)+'\n\n' for g in groups(words_on_clock(words,frames)))

@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 from functools import lru_cache
+from studio_media_probe import canonical_pts
 
 ID=re.compile(r'blender-[a-f0-9]{16}')
 TEMPLATE=re.compile(r'[a-z0-9][a-z0-9_-]{0,39}')
@@ -105,13 +106,20 @@ def _streams(path,size,mtime,ctime):
     return json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',path],timeout=20))['streams']
 
 
+@lru_cache(maxsize=128)
+def _clock(path,size,mtime,ctime,frames,time_base):
+    raw=subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_packets','-show_entries','packet=pts','-of','json',path],timeout=20)
+    return len(raw)<=2_000_000 and canonical_pts(json.loads(raw)['packets'],time_base,frames)
+
+
 def check(path,n,w,h):
     path=Path(path)
     if path.is_symlink() or not path.is_file() or not 0<path.stat().st_size<=MAX_BYTES:raise ValueError('Invalid Blender take file')
     stat=path.stat()
     try:streams=_streams(str(path.resolve()),stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns);s=streams[0]
     except (subprocess.SubprocessError,KeyError,IndexError,ValueError) as exc:raise ValueError('Cannot probe Blender take') from exc
-    if len(streams)!=1 or s.get('codec_type')!='video' or s.get('avg_frame_rate')!='30/1' or (s.get('width'),s.get('height'))!=(w,h) or int(s.get('nb_frames',0))!=n:raise ValueError('Blender take clock or dimensions mismatch')
+    if len(streams)!=1 or s.get('codec_type')!='video' or s.get('avg_frame_rate')!='30/1' or (s.get('width'),s.get('height'))!=(w,h) or int(s.get('nb_frames',0))!=n:raise ValueError('Generated take clock or dimensions mismatch')
+    if not _clock(str(path.resolve()),stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns,n,s['time_base']):raise ValueError('Generated take presentation clock mismatch')
 
 
 def render(template,framing,n,fmt,seed,target,*,variant=1,cancel=lambda:None,progress=lambda n:None):

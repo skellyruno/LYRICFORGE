@@ -2,7 +2,7 @@
 Unsupported processing is reported, not silently represented as equivalent.
 """
 import json
-from fractions import Fraction
+from studio_media_probe import canonical_pts
 import math
 from pathlib import Path
 import subprocess
@@ -21,9 +21,7 @@ def probe(asset):
             if v.get('avg_frame_rate')=='30/1' and v.get('r_frame_rate')=='30/1' and str(v.get('nb_frames','')).isdigit() and 1<=int(v['nb_frames'])<=54000:
                 raw=subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_packets','-show_entries','packet=pts','-of','json',str(p.resolve())],timeout=60)
                 if len(raw)<=8_000_000:
-                    pts=sorted(int(x['pts']) for x in json.loads(raw)['packets']);tick=Fraction(v['time_base'])
-                    # Packet order may differ from display order; require one packet/frame and bounded tick rounding.
-                    v['skell_clock_verified']=len(pts)==int(v['nb_frames']) and pts[0]==0 and tick>0 and tick<=Fraction(1,1000) and all(abs(t*tick-Fraction(i,30))<=tick/2 for i,t in enumerate(pts))
+                    v['skell_clock_verified']=canonical_pts(json.loads(raw)['packets'],v['time_base'],int(v['nb_frames']))
     except (subprocess.SubprocessError,KeyError,ValueError,TypeError,IndexError,ZeroDivisionError) as exc:raise ValueError('Cannot probe interchange media') from exc
     after=p.stat()
     if (before.st_size,before.st_mtime_ns,before.st_ino)!=(after.st_size,after.st_mtime_ns,after.st_ino):raise ValueError('Interchange media changed during inspection')

@@ -115,6 +115,12 @@ def test_multicamera_caption_workflow(tmp_path):
             page.locator('#seqEncoder').select_option('cpu')
             page.locator('#seqRender').click()
             expect(page.locator('#seqOutput').get_by_text('Download styled ASS')).to_be_visible(timeout=120000)
+            expect(page.locator('#seqOutput')).to_contain_text('packet clock verified')
+            page.wait_for_function("document.querySelector('#seqOutput video')?.videoWidth>0")
+            for width,name in [(1280,'wide'),(860,'compact')]:
+                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                page.locator('#seqOutput').screenshot(path=str(proof/f'r30-export-review-{name}.png'))
+                assert page.locator('#seqOutput').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
             movie=page.request.get(url+page.locator('#seqOutput').get_by_text('Download sequence').get_attribute('href'))
             assert movie.ok;dest=proof/'r25-stem-caption-edit.mp4';dest.write_bytes(movie.body())
             ass=page.request.get(url+page.locator('#seqOutput').get_by_text('Download styled ASS').get_attribute('href'))
