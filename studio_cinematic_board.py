@@ -96,7 +96,7 @@ def assess(assets,key,offset,length):
     return next((float(q) for q,at in rows if at==offset),None)
 
 
-def review(board,state,assets):
+def review(board,state,assets,*,direction=False):
     issues=[]
     if board['soundtrack']:
         try:current=soundtrack(state,assets,board['soundtrack']['id'])
@@ -112,8 +112,12 @@ def review(board,state,assets):
         for t in s['takes']:
             if stale(t):stale_takes.append([s['id'],t['id']])
     if stale_takes:issues.append('Take media changed or missing')
-    return {'issues':issues,'stale_references':stale_refs,'stale_takes':stale_takes,
+    result={'issues':issues,'stale_references':stale_refs,'stale_takes':stale_takes,
             'shot_count':len(board['shots']),'selected_count':sum(s['selected'] is not None for s in board['shots'])}
+    if direction:
+        from studio_production_campaign import campaign
+        result['direction']=campaign(board,state,assets,result)
+    return result
 
 
 def mutate(board,command,state,assets,scanner=assess):

@@ -258,6 +258,11 @@ def test_multicamera_caption_workflow(tmp_path):
                             new=registered['shots'][0]['takes'][-1]
                             assert new['asset'].startswith('comfy-') and new['length']==24
                             assert page.request.get(endpoint).json()['revision']==3
+                            direction=page.request.get(endpoint+'/production-board').json()['review']['direction']
+                            assert direction['shots'][0]['shot']==1 and direction['shots'][0]['character']
+                            expect(page.locator('#seqBoardStatus')).to_contain_text('Direction:')
+                            expect(page.locator('#seqBoardTakes')).to_contain_text('Advisory only; identity not verified.')
+                            page.locator('#seqBoardTakes').screenshot(path=str(proof/'r33-direction-shot.png'))
                             page.locator('#seqComparePanel > summary').click()
                             page.locator('#seqCompareRun').click()
                             expect(page.locator('#seqCompareStatus')).to_contain_text('2 takes',timeout=60000)

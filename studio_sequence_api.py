@@ -209,7 +209,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         def f():
             root,_,a,store=context(pid);v=store.get();state=store.snapshot(v['revision'])
             saved=board.Store(root).get()
-            return {'board':saved,'review':board.review(saved,state,a),'sequence_revision':v['revision']}
+            return {'board':saved,'review':board.review(saved,state,a,direction=True),'sequence_revision':v['revision']}
         return respond(f)
 
     @router.post('/production-board')
@@ -220,10 +220,11 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                 with board.LOCK:
                     saved=bs.snapshot(body.board_revision)
                     action=board.assembly_action(saved,state,a,body.command['shots'],max_pieces=tl.MAX_PIECES) if body.command['op']=='assemble' else board.prepare(saved,state,a,body.command['shots'])
-                    return {'board':saved,'sequence':store.mutate(body.revision,action),'review':board.review(saved,state,a)}
+                    updated=store.mutate(body.revision,action)
+                    return {'board':saved,'sequence':updated,'review':board.review(saved,updated['state'],a,direction=True)}
             if body.command.get('op')=='archive':saved=bs.archive(body.board_revision,guard=lambda:store.snapshot(body.revision))
             else:saved=bs.edit(body.board_revision,body.command,state,a,guard=lambda:store.snapshot(body.revision))
-            return {'board':saved,'review':board.review(saved,state,a),'sequence_revision':body.revision}
+            return {'board':saved,'review':board.review(saved,state,a,direction=True),'sequence_revision':body.revision}
         return respond(f)
 
     @router.get('/production-board/archive/{revision}')
