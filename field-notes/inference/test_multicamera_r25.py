@@ -262,7 +262,13 @@ def test_multicamera_caption_workflow(tmp_path):
                             assert direction['shots'][0]['shot']==1 and direction['shots'][0]['character']
                             expect(page.locator('#seqBoardStatus')).to_contain_text('Direction:')
                             expect(page.locator('#seqBoardTakes')).to_contain_text('Advisory only; identity not verified.')
-                            page.locator('#seqBoardTakes').screenshot(path=str(proof/'r33-direction-shot.png'))
+                            assert direction['optimization']['optimal'] is True
+                            expect(page.locator('#seqBoardStatus')).to_contain_text('Objective proven')
+                            for width,name in [(1280,'wide'),(860,'compact')]:
+                                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                                evidence=page.locator('#seqBoardTakes .board-direction-evidence')
+                                assert evidence.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+                                evidence.screenshot(path=str(proof/f'r34-direction-{name}.png'))
                             page.locator('#seqComparePanel > summary').click()
                             page.locator('#seqCompareRun').click()
                             expect(page.locator('#seqCompareStatus')).to_contain_text('2 takes',timeout=60000)

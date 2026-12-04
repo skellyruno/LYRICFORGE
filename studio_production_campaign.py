@@ -1,10 +1,11 @@
 """Read-only whole-film direction from saved, measured production evidence.
 
 Preserve selections and the timeline. References are authored intentions,
-not inferred identity. Greedy proposals are not globally optimal.
+not inferred identity. Search is bounded and reports whether its objective is proven.
 """
 from pathlib import Path
 import math
+from studio_take_optimizer import optimize
 
 
 def campaign(board, state, assets, review):
@@ -45,11 +46,19 @@ def campaign(board, state, assets, review):
         cursor+=piece['length']
     for x in state['layers']:
         if x['kind']=='visual':reserve(x,None)
-    rows=[];previous=None;ready=0
+    groups={}
+    if not review['issues']:
+        for s in shots:
+            at=track['at']+s['start'];end=track['at']+s['end']
+            if s['selected'] is not None or end>state['base']['frames'] or any(at<b and end>a for a,b in protected):continue
+            ref_paths={source(refs[k]['asset']) for k in s['references'] if k in refs}
+            groups[s['id']]=[(t['id'],source(t['asset']),t['offset'],t['length'],round(1000*t['quality'])+30*(source(t['asset']) in ref_paths))
+                             for t in s['takes'] if measured(s,t) and not conflicts(t)]
+    allocation,optimization=optimize(groups)
+    rows=[];ready=0
     for s in shots:
         ident=s['id'];n=s['end']-s['start'];at=track['at']+s['start'];end=at+n
         assigned=[refs[k] for k in s['references'] if k in refs];kinds={r['kind'] for r in assigned}
-        ref_paths={source(r['asset']) for r in assigned}
         blocked=end>state['base']['frames'] or any(at<b and end>a for a,b in protected)
         t=next((t for t in s['takes'] if t['id']==s['selected']),None)
         candidate=None;reason='review footage or generate a take'
@@ -59,27 +68,20 @@ def campaign(board, state, assets, review):
             status='selected' if measured(s,t) else 'unresolved';reason='Owner selection retained' if status=='selected' else 'Selected take needs new evidence'
             if status=='selected':candidate=t
         else:
-            choices=[t for t in s['takes'] if measured(s,t) and not conflicts(t)]
-            if choices:
-                # Small source preference, never a character-match claim.
-                def score(t):
-                    key=source(t['asset']);return t['quality']+.03*(key in ref_paths)-.04*(key==previous)
-                candidate=max(choices,key=lambda t:(score(t),t['quality'],-t['id']))
-                status='suggested';reason='Measured quality, authored reference source and adjacent variety'
-                reserve(candidate,ident)
+            candidate=next((t for t in s['takes'] if t['id']==allocation.get(ident)),None)
+            if candidate is not None:
+                status='suggested';reason='Whole-film coverage, measured quality and authored reference source'
             else:
                 status='unresolved'
                 if any(measured(s,t) for t in s['takes']):reason='Measured alternatives reuse reserved source footage'
                 elif not 24<=n<=180:reason='Shot outside 0.8–6s take range; review storyboard timing'
                 elif len(s['takes'])>=8:reason='Take slots full; review existing alternatives'
-        if candidate is not None:
-            previous=source(candidate['asset']);ready+=n
-        else:previous=None
+        if candidate is not None:ready+=n
         rows.append({'shot':ident,'at':at,'length':n,'status':status,'take':candidate['id'] if candidate else None,
                      'reason':reason,'character': 'character' in kinds,'location':'location' in kinds,
                      'reference_count':len(assigned),'can_generate':status=='unresolved' and not review['issues'] and 24<=n<=180 and len(s['takes'])<8})
     return {'shots':rows,'selected':sum(r['status']=='selected' for r in rows),'suggested':sum(r['status']=='suggested' for r in rows),
             'unresolved':sum(r['status'] in ('unresolved','stale') for r in rows),'protected':sum(r['status']=='protected' for r in rows),
             'missing_character':sum(not r['character'] for r in rows),'missing_location':sum(not r['location'] for r in rows),
-            'selected_reuse':reuse,'ready_frames':ready,
+            'selected_reuse':reuse,'ready_frames':ready,'optimization':optimization,
             'notice':'Advisory only. Missing references may be intentional; no identity, lip-sync, generation or artistic-quality inference. No edits applied.'}
