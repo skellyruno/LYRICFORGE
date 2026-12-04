@@ -66,3 +66,15 @@ def test_real_offscreen_pose_preview(meshes,tmp_path):
         assert np.abs(a.astype(float)-b).mean()>1
         Image.fromarray(a).save(tmp_path/'actual-rig.png')
     finally:r.close()
+
+def test_actual_performance_foot_contacts():
+    from studio_rig_motion import world_pose
+    parents=[p for _,p,_ in rig.BONES];ankles=[rig.NAMES[s+'_ankle'] for s in ('L','R')]
+    legs={rig.NAMES[s+'_'+joint] for s in ('L','R') for joint in ('thigh','knee','ankle')}
+    nonlegs=[i for i in range(len(parents)) if i not in legs]
+    for frame in range(271):
+        before=rig.pose(frame/30,foot_lock=False);after=rig.pose(frame/30)
+        w,p=world_pose(after,rig.REST,parents)
+        assert np.max(np.linalg.norm(p[ankles]-rig.REST[ankles],axis=1))<1e-5
+        assert np.allclose(w[ankles],[[0,0,0,1]]*2,atol=1e-6)
+        assert np.array_equal(before[nonlegs],after[nonlegs])

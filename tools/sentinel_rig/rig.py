@@ -5,6 +5,7 @@ import json, struct, math
 from pathlib import Path
 import numpy as np
 from skimage.measure import marching_cubes
+from studio_rig_motion import plant_feet
 
 BONES=[('root',-1,(0,0,0)),('pelvis',0,(0,1.05,0)),('spine',1,(0,1.38,0)),('chest',2,(0,1.72,0)),('neck',3,(0,1.99,0)),('head',4,(0,2.11,0))]
 for side,sgn in [('L',-1),('R',1)]:
@@ -124,7 +125,7 @@ def qmul(a,b):
     x,y,z,w=a;u,v,s,t=b;return np.array([w*u+x*t+y*s-z*v,w*v-x*s+y*t+z*u,w*s+x*v-y*u+z*t,w*t-x*u-y*v-z*s])
 def rot(q):
     x,y,z,w=q;return np.array([[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],[2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]],np.float32)
-def pose(t):
+def pose(t, *, foot_lock=True):
     # One continuous performance clock, no reset at editorial cuts.
     t=float(np.clip(t,0,9));p=np.clip((t-1.2)/3.2,0,1);p=p*p*(3-2*p);r=np.clip((t-6.1)/2.4,0,1);r=r*r*(3-2*r)
     angles={'pelvis':(0,2*np.sin(t*.6),0),'spine':(-2*p,3*np.sin(t*.65),0),'chest':(3*p,6*p-6*r,-2*p),'neck':(4*p-6*r,0,0),'head':(9*p-16*r,-12+19*p-5*r,2*np.sin(t*.7)),
@@ -132,7 +133,12 @@ def pose(t):
     qs=[]
     for n,_,_ in BONES:
         x,y,z=angles.get(n,(0,0,0));qs.append(qmul(qaxis(2,z),qmul(qaxis(1,y),qaxis(0,x))))
-    return np.asarray(qs,np.float32)
+    q=np.asarray(qs,np.float32)
+    if foot_lock:
+        contacts=[(NAMES[s+'_thigh'],NAMES[s+'_knee'],NAMES[s+'_ankle'],REST[NAMES[s+'_ankle']],[0,0,1],[0,0,0,1]) for s in ('L','R')]
+        q,errors=plant_feet(q,REST,[p for _,p,_ in BONES],contacts)
+        if max(errors)>0.001:raise ValueError('Authored stationary pose exceeds planted contact reach')
+    return q
 
 def transforms(q):
     mats=[];world=[]
@@ -166,6 +172,6 @@ def export_glb(meshes,path):
     times=np.linspace(0,9,109,dtype=np.float32);clock=add(times,'SCALAR',5126,bounds=True);qs=np.stack([pose(t) for t in times]);channels=[];samplers=[]
     for i in range(len(BONES)):
         output=add(qs[:,i,:].copy(),'VEC4',5126);samplers.append(dict(input=clock,output=output,interpolation='LINEAR'));channels.append(dict(sampler=i,target=dict(node=i,path='rotation')))
-    g=dict(asset={'version':'2.0','generator':'Skell Motion Sentinel R39'},scene=0,scenes=[{'nodes':[0,*range(len(BONES),len(nodes))]}],nodes=nodes,meshes=gmeshes,materials=materials,skins=[dict(inverseBindMatrices=ibm,joints=list(range(len(BONES))),skeleton=0)],animations=[dict(name='Signal performance',channels=channels,samplers=samplers)],buffers=[{'byteLength':len(binary)}],bufferViews=views,accessors=acc)
+    g=dict(asset={'version':'2.0','generator':'Skell Motion Sentinel R40'},scene=0,scenes=[{'nodes':[0,*range(len(BONES),len(nodes))]}],nodes=nodes,meshes=gmeshes,materials=materials,skins=[dict(inverseBindMatrices=ibm,joints=list(range(len(BONES))),skeleton=0)],animations=[dict(name='Signal performance',channels=channels,samplers=samplers)],buffers=[{'byteLength':len(binary)}],bufferViews=views,accessors=acc)
     j=json.dumps(g,separators=(',',':')).encode();j+=b' '*((-len(j))%4);b=bytes(binary);Path(path).write_bytes(struct.pack('<4sII',b'glTF',2,12+8+len(j)+8+len(b))+struct.pack('<I4s',len(j),b'JSON')+j+struct.pack('<I4s',len(b),b'BIN\0')+b)
     return g

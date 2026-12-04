@@ -14,6 +14,7 @@ import threading
 import time
 import uuid
 from urllib.parse import urlencode
+from studio_comfy_preflight import inspect_graph
 
 MAX_JSON=2_000_000
 MAX_VIDEO=200*1024*1024
@@ -92,9 +93,9 @@ class Client:
     def __init__(self,port):
         if type(port) is not int or not 1<=port<=65535:raise ValueError('Invalid local ComfyUI port')
         self.port=port
-    def request(self,method,path,body=None,content_type='application/json',*,limit=MAX_JSON,target=None,cancel=lambda:None):
+    def request(self,method,path,body=None,content_type='application/json',*,limit=MAX_JSON,target=None,cancel=lambda:None,timeout=20):
         # http.client neither follows redirects nor honors HTTP proxy environment variables.
-        c=http.client.HTTPConnection('127.0.0.1',self.port,timeout=20)
+        c=http.client.HTTPConnection('127.0.0.1',self.port,timeout=timeout)
         try:
             c.request(method,path,body=body,headers={'Content-Type':content_type});r=c.getresponse()
             if r.status!=200:raise ValueError(f'Local ComfyUI rejected request ({r.status})')
@@ -120,6 +121,14 @@ class Client:
         result=self.request('POST','/upload/image',body,'multipart/form-data; boundary='+boundary)
         if result.get('name')!=name or result.get('subfolder','')!='' or result.get('type','input')!='input':raise ValueError('Unexpected ComfyUI reference upload location')
         return name
+
+
+def check_runtime(template):
+    port,paths=installed()
+    if template not in paths:raise ValueError('Choose an operator-installed ComfyUI workflow')
+    t,version=read_template(paths[template]);client=Client(port)
+    result=inspect_graph(t['graph'],lambda path,timeout:client.request('GET',path,timeout=timeout))
+    return {**result,'template':template,'template_sha256':version,'notice':'Node metadata only; model loading, VRAM and inference are not verified.'}
 
 
 def bind(t,text,seed,frames,refs):
@@ -183,6 +192,11 @@ def _render(template,text,seed,n,refs,target,*,cancel,progress,expected_version)
     path=paths[template];t,version=read_template(path)
     if expected_version is not None and version!=expected_version:raise ValueError('Workflow changed since campaign review')
     bind(t,text,seed,n,refs) # validate before uploads
+    # Strict admission is opt-in for existing custom/local providers.
+    if os.environ.get('SKELL_COMFY_PREFLIGHT')=='1':
+        check=check_runtime(template)
+        if check['template_sha256']!=version:raise ValueError('Workflow changed during runtime inspection')
+        if check['status']!='compatible':raise ValueError('ComfyUI preflight: '+'; '.join(check['issues'])[:240])
     c=Client(port);prompt_id=None;target=Path(target).resolve()
     try:
         cancel();names=[]

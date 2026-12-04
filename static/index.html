@@ -690,7 +690,7 @@
 <div class="board-fields"><label>Installed video workflow<select id="seqComfyTemplate"></select></label><label>Seed<input id="seqComfySeed" type="number" min="0" max="999999999" step="1" value="0"/></label></div>
 <p id="seqComfyRefs" class="clip-fine"></p><label>Shot direction<textarea id="seqComfyPrompt" maxlength="600" rows="3" placeholder="Describe the motion, performance, camera and lighting"></textarea></label>
 <p class="clip-fine">Only operator-installed, trusted offline workflows should be used. Uploaded frames remain in the local ComfyUI input directory.</p>
-<button id="seqComfyGenerate" type="button" class="primary-btn" disabled>Generate alternate take</button><p id="seqComfyStatus" role="status" aria-live="polite" class="clip-fine"></p>
+<div class="preset-bar"><button id="seqComfyPreflight" type="button" class="ghost-btn" disabled>Check local runtime</button><button id="seqComfyGenerate" type="button" class="primary-btn" disabled>Generate alternate take</button></div><p id="seqComfyStatus" role="status" aria-live="polite" class="clip-fine"></p>
 <video id="seqComfyVideo" controls preload="metadata" hidden></video></details>
 <details id="seqCampaignPanel" class="board-generation"><summary>Director generation campaign</summary>
 <p class="clip-fine">Review unresolved shots and recover verified renders. Existing selections and edits stay protected.</p>

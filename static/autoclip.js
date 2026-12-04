@@ -1203,7 +1203,7 @@ function seqComfySync(current,shot){
  const seed=Number($('seqComfySeed').value),ready=current&&shot&&shot.end-shot.start>=24&&shot.end-shot.start<=180&&shot.takes.length<8&&!seqBoard?.data.review.issues.length&&!!picker.value&&!!$('seqComfyPrompt').value.trim()&&Number.isInteger(seed)&&seed>=0&&seed<=999999999;
  const names=shot?.references.map(id=>seqBoard.data.board.references.find(r=>r.id===id)?.name||id)||[];
  $('seqComfyRefs').textContent=count?count+' assigned references: '+names.join(', '):'No assigned references; choose a text-only workflow.';
- picker.disabled=!current||!options.length;$('seqComfyPrompt').disabled=!current;$('seqComfySeed').disabled=!current;$('seqComfyGenerate').disabled=!ready;
+ picker.disabled=!current||!options.length;$('seqComfyPrompt').disabled=!current;$('seqComfySeed').disabled=!current;$('seqComfyGenerate').disabled=!ready;$('seqComfyPreflight').disabled=!current||!picker.value;
  if(!seqComfyTemplates.length)$('seqComfyStatus').textContent='No local workflows configured. Set SKELL_COMFY_PORT and SKELL_COMFY_WORKFLOWS on the server.';
  else if(!options.length)$('seqComfyStatus').textContent='No installed workflow accepts all '+count+' assigned references.';
 }
@@ -1225,7 +1225,17 @@ async function seqGenerateTake(provider){
  }else{seqDraw();root.textContent=error;}
 }
 on('seqBlenderTemplate','change',()=>seqBoardSync());on('seqBlenderGenerate','click',()=>seqGenerateTake('blender'));
-on('seqComfyTemplate','change',()=>seqBoardSync());on('seqComfySeed','input',()=>seqBoardSync());on('seqComfyPrompt','input',()=>seqBoardSync());on('seqComfyGenerate','click',()=>seqGenerateTake('comfy'));
+async function seqComfyPreflight(){
+ if(seqBusy||studio.busy||$('seqComfyPreflight').disabled)return;
+ const id=studio.id,epoch=seqEpoch,template=$('seqComfyTemplate').value,root=$('seqComfyStatus');
+ seqBusy=true;seqDraw();root.textContent='Checking local node metadata…';
+ let message='';
+ try{const result=await api('/api/projects/'+id+'/sequence/comfy-preflight/'+encodeURIComponent(template));
+ message=result.status==='compatible'?'Runtime node metadata compatible · '+result.classes_checked+' classes checked. Inference not verified.':(result.issues||[]).join('; ')||'Runtime not verified';
+ }catch(e){message=e.message||String(e);}finally{seqBusy=false;if(epoch===seqEpoch&&id===studio.id){seqDraw();if(template===$('seqComfyTemplate').value)root.textContent=message;}}
+}
+on('seqComfyPreflight','click',seqComfyPreflight);
+on('seqComfyTemplate','change',()=>{seqComfyClear();seqBoardSync();});on('seqComfySeed','input',()=>seqBoardSync());on('seqComfyPrompt','input',()=>seqBoardSync());on('seqComfyGenerate','click',()=>seqGenerateTake('comfy'));
 let seqCampaignPlan=null;
 function seqCampaignConfig(){return {direction:$('seqCampaignDirection').value.trim(),seed:Number($('seqCampaignSeed').value),limit:Number($('seqCampaignLimit').value),recipe_id:$('seqCampaignRecipe').value};}
 function seqCampaignIdentity(){return JSON.stringify([studio.id,seqEpoch,seqState?.revision,seqBoard?.data.board.revision,seqCampaignConfig()]);}

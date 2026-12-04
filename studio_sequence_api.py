@@ -191,6 +191,12 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         def f():
             _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'blender_templates':blender.catalog(),'comfy_templates':comfy.catalog(),'vocal_review_available':recognize_audio is not None,'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
         return respond(f)
+    @router.get('/comfy-preflight/{template}')
+    def comfy_preflight(pid:str,template:str):
+        def f():
+            context(pid)
+            return comfy.check_runtime(template)
+        return respond(f)
     @router.post('/cinematic-tracks/compile')
     def cinematic_tracks_compile(pid:str,body:CinematicTrackRequest):
         def f():

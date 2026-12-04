@@ -37,7 +37,10 @@ def fixture_server(data,png,*,hold=False):
             elif self.path=='/queue':log.append(('delete',json.loads(body)));self.send({})
             else:self.send_error(404)
         def do_GET(self):
-            if self.path=='/history/'+ident:
+            if self.path.startswith('/object_info/'):
+                name=self.path.rsplit('/',1)[1]
+                self.send({name:{'input':{'required':{}}}} if name in ('TrustedFixture','SaveVideo') else {})
+            elif self.path=='/history/'+ident:
                 log.append(('history',ident));self.send({} if hold else {ident:{'status':{'status_str':'success','completed':True},'outputs':{'2':{'gifs':[{'filename':'take.mp4','subfolder':'generated','type':'output'}]}}}})
             elif self.path=='/view?filename=take.mp4&subfolder=generated&type=output':log.append(('view',self.path));self.send(data,'video/mp4')
             else:self.send_error(404)
@@ -100,3 +103,14 @@ def test_native_grid_http_and_pinned_recipe(tmp_path,monkeypatch):
         with pytest.raises(ValueError,match='Workflow changed'):
             c.render('take','Performance',4,30,[png],tmp_path/'stale.mp4',expected_version=version)
         assert len(log)==before and not (tmp_path/'stale.mp4').exists()
+
+def test_strict_admission_no_upload_for_missing_node(tmp_path,monkeypatch):
+    data,png=media(tmp_path)
+    with fixture_server(data,png) as (port,log,ident):
+        path=setup(tmp_path,monkeypatch,port)
+        assert c.check_runtime('take')['status']=='compatible'
+        t=template();t['graph']['1']['class_type']='MissingRuntimeNode'
+        path.write_text(json.dumps(t));monkeypatch.setenv('SKELL_COMFY_PREFLIGHT','1')
+        out=tmp_path/'unavailable.mp4'
+        with pytest.raises(ValueError,match='Missing node class'):c.render('take','Performance',1,30,[png],out)
+        assert not out.exists() and not log

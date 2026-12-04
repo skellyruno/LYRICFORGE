@@ -4,6 +4,7 @@ on:
     paths:
       - 'scripts/render_creative_campaign.py'
       - 'tools/sentinel_rig/**'
+      - 'studio_rig_motion.py'
       - '.github/workflows/creative-film-campaign.yml'
   workflow_dispatch:
 permissions:
@@ -59,14 +60,16 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri ffmpeg fonts-dejavu-core blender xvfb xauth
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri ffmpeg fonts-dejavu-core blender python3-numpy xvfb xauth
       - run: python -m pip install numpy scikit-image vtk==9.6.2 trimesh Pillow opencv-python-headless psutil pytest
-      - run: python -m pytest -q tools/sentinel_rig/test_rig.py
+      - run: python -m pytest -q tools/sentinel_rig/test_rig.py tools/sentinel_rig/test_rig_motion.py
       - run: |
           for START in 0 90 180; do
             python tools/sentinel_rig/render_rig.py --out tools/sentinel_rig/final --start "$START" --frames 90
           done
           python tools/sentinel_rig/assemble.py
+      - name: Verify Blender's own Python NumPy dependency before import
+        run: blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python-expr "import sys,numpy; print(sys.version,numpy.__version__,numpy.__file__)"
       - run: blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/sentinel_rig/blender_bridge.py -- tools/sentinel_rig/final/Sentinel-Rig.glb tools/sentinel_rig/final/templates
       - name: Existing production Blender provider smoke test
         run: |

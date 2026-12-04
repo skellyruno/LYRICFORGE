@@ -251,6 +251,13 @@ def test_multicamera_caption_workflow(tmp_path):
                             page.locator('#seqComfyPrompt').fill('Restrained performance portrait')
                             page.locator('#seqComfySeed').fill('29')
                             expect(page.locator('#seqComfyRefs')).to_contain_text('Lead reference')
+                            page.locator('#seqComfyPreflight').click()
+                            expect(page.locator('#seqComfyStatus')).to_contain_text('Runtime node metadata compatible',timeout=20000)
+                            for width,name in [(1280,'wide'),(860,'compact')]:
+                                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                                panel=page.locator('#seqComfyPanel')
+                                assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+                                panel.screenshot(path=str(proof/f'r40-runtime-check-{name}.png'))
                             page.locator('#seqComfyGenerate').click()
                             expect(page.locator('#seqComfyStatus')).to_contain_text('Take registered',timeout=90000)
                             registered=page.request.get(endpoint+'/production-board').json()['board']
