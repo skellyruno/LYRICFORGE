@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 import studio_performance as perf
 from studio_media_probe import canonical_pts
+from studio_audio_clock import canonical_audio_packets
 
 
 def probe(path, *args):
@@ -48,4 +49,6 @@ def verify(path, frames, width, height):
     if int(v['nb_frames'])!=frames or v['avg_frame_rate']!='30/1' or (v['width'],v['height'])!=(width,height) or any(not math.isfinite(d) or abs(d-seconds)>.001 for d in durations):raise RuntimeError('Export clock or dimensions failed verification')
     packets=probe(path,'-select_streams','v:0','-show_packets','-show_entries','packet=pts')['packets']
     if not canonical_pts(packets,v['time_base'],frames) or int(v['start_pts'])!=0 or int(a['start_pts'])!=0 or a['sample_rate']!='48000' or a['channels']!=2:raise RuntimeError('Export presentation clock or audio format failed verification')
-    return {'frames':frames,'seconds':seconds,'av_delta_ms':round(abs(durations[0]-durations[1])*1000,3),'width':width,'height':height,'presentation_clock_verified':True,'scope':'Container metadata and every video packet presentation timestamp; not a perceptual review'}
+    audio_packets=probe(path,'-select_streams','a:0','-show_packets','-show_entries','packet=pts,duration')['packets']
+    if not canonical_audio_packets(audio_packets,a['time_base'],frames):raise RuntimeError('Export audio packet coverage failed verification')
+    return {'frames':frames,'seconds':seconds,'av_delta_ms':round(abs(durations[0]-durations[1])*1000,3),'width':width,'height':height,'presentation_clock_verified':True,'audio_packet_clock_verified':True,'scope':'Container metadata, every video packet presentation timestamp and contiguous 48 kHz audio packet coverage; not a perceptual review'}

@@ -4,6 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 import numpy as np
+from studio_music_shot_clock import boundary
 
 RATE=16000
 HOP=160
@@ -150,14 +151,7 @@ def plan(samples,style='narrative',lyrics=()):
         a,b=sec['start'],sec['end'];p=a
         desired=round(FPS*base*(1.25-.55*sec['activity']))
         while p<b:
-            target=min(b,p+desired)
-            if b-target<24:target=b
-            if target<b:
-                possible=[f for f in anchors if p+24<=f<=b-24 and abs(f-target)<=12 and not any(l['start']<f<l['end'] for l in lines)]
-                if possible:target=min(possible,key=lambda f:(abs(f-target),f))
-                else:
-                    line=next((l for l in lines if l['start']<target<l['end']),None)
-                    if line and p+24<=line['end']<=b:target=line['end']
+            target=boundary(p,b,desired,anchors,lines)
             shots.append({'id':len(shots)+1,'section':sec['id'],'start':p,'end':target,'framing':framing[len(shots)%len(framing)],'motion':('restrained','flow','accent')[min(2,int(sec['activity']*3))], 'review_lyric_split':any(l['start']<target<l['end'] for l in lines)})
             p=target
     # Shared, deterministic 30fps effect controls, independent of the rendering backend.

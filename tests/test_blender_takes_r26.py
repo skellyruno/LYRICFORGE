@@ -49,3 +49,30 @@ def test_real_blender_take(tmp_path,monkeypatch):
         proof=Path(os.environ['SCENE_PROOF_DIR']);proof.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(cycles,proof/'r50-blender-cycles-720p.mp4')
         shutil.copyfile(hd,proof/'r52-blender-cycles-1080p.mp4')
+
+
+@pytest.mark.skipif(not os.environ.get('SKELL_TEST_BLENDER'),reason='Optional actual operator Blender runtime')
+def test_authored_cinematic_stage_r53(tmp_path,monkeypatch):
+    import numpy as np
+    from studio_generated_quality import assess
+    exe=Path(os.environ['SKELL_TEST_BLENDER']);root=tmp_path/'templates';root.mkdir()
+    template=root/'liminal-stage.blend'
+    script=Path(__file__).with_name('blender_stage_fixture_r53.py')
+    subprocess.run([str(exe),'--background','--factory-startup','-t','2','--python-exit-code','1','--python',str(script),'--',str(template)],check=True,timeout=90,stdout=subprocess.DEVNULL)
+    monkeypatch.setenv('SKELL_BLENDER',str(exe));monkeypatch.setenv('SKELL_BLENDER_TEMPLATES',str(root))
+    main=tmp_path/'stage.mp4';alternate=tmp_path/'angle.mp4'
+    settings=b.render('liminal-stage','wide',24,'720p',53,main)
+    other=b.render('liminal-stage','wide',24,'preview',53,alternate,variant=2)
+    assert settings['template_sha256']==other['template_sha256']
+    assert assess(main,0,24) is not None and assess(alternate,0,24) is not None
+    def picture(path,at):
+        return np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-ss',str(at),'-i',str(path),'-frames:v','1','-vf','scale=96:54','-pix_fmt','rgb24','-f','rawvideo','-threads','1','-']),np.uint8).astype(np.float32)
+    assert np.mean(np.abs(picture(main,0)-picture(main,.6)))>1.
+    assert np.mean(np.abs(picture(main,0)-picture(alternate,0)))>2.
+    ident=b.publish(tmp_path,main,settings,1,['stage'])
+    assert b.assets(tmp_path)[ident]['blender_take']['references']==['stage']
+    if os.environ.get('SCENE_PROOF_DIR'):
+        import shutil
+        proof=Path(os.environ['SCENE_PROOF_DIR']);proof.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(main,proof/'r53-authored-cycles-stage.mp4')
+        shutil.copyfile(alternate,proof/'r53-authored-stage-angle.mp4')

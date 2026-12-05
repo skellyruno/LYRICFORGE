@@ -126,11 +126,11 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
         cpu_args=['-c:v','libx264','-crf','18','-preset','veryfast','-threads','2']
         def encode(codec):
             opts=cpu_args if codec=='libx264' else perf.encode_args(codec,'quality',width,height,2)
-            run([*args,'-filter_complex_threads','1',*edit.graph_file_args(str(graph)),'-map','[vout]','-map','[aout]',*opts,'-c:a','aac','-b:a','192k','-r','30','-fps_mode','cfr','-video_track_timescale','30000','-movflags','+faststart',str(out)],cancel,**({'cwd':tmp} if caption_ass else {}))
+            run([*args,'-filter_complex_threads','1',*edit.graph_file_args(str(graph)),'-map','[vout]','-map','[aout]',*opts,'-c:a','aac','-b:a','192k','-r','30','-fps_mode','cfr','-video_track_timescale','30000','-movie_timescale','48000','-movflags','+faststart',str(out)],cancel,**({'cwd':tmp} if caption_ass else {}))
         try:
             if copy_picture:
                 selected='copy'
-                run([*args,'-filter_complex_threads','1',*edit.graph_file_args(str(graph)),'-map','0:v:0','-map','[aout]','-c:v','copy','-c:a','aac','-b:a','192k','-video_track_timescale','30000','-movflags','+faststart',str(out)],cancel)
+                run([*args,'-filter_complex_threads','1',*edit.graph_file_args(str(graph)),'-map','0:v:0','-map','[aout]','-c:v','copy','-c:a','aac','-b:a','192k','-video_track_timescale','30000','-movie_timescale','48000','-movflags','+faststart',str(out)],cancel)
             else:encode(selected)
         except RuntimeError as exc:
             cancel()

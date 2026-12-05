@@ -3,6 +3,7 @@ Objective: maximize covered frames, then summed integer quality/reference scores
 No identity inference, changes to the board, or new dependencies.
 """
 from collections import defaultdict
+from studio_take_conflicts import components as conflict_components
 
 MAX_NODES=40000
 MAX_COMPONENT=24
@@ -13,16 +14,7 @@ def optimize(groups, *, budget=MAX_NODES):
     if type(budget) is not int or not 0<=budget<=MAX_NODES:
         raise ValueError('Invalid optimizer budget')
     groups={k:sorted(v,key=lambda x:(-x[4],x[0])) for k,v in groups.items() if v}
-    parent={k:k for k in groups};owners={}
-    def root(k):
-        while parent[k]!=k:
-            parent[k]=parent[parent[k]];k=parent[k]
-        return k
-    for k,options in groups.items():
-        for _,source,*_ in options:
-            other=owners.setdefault(source,k);parent[root(k)]=root(other)
-    components=defaultdict(list)
-    for k in groups:components[root(k)].append(k)
+    components=conflict_components(groups)
     answer={};nodes=0;exact=True;objective=[0,0];baseline=[0,0]
     def feasible(option,used):
         _,source,a,n,_=option
@@ -37,7 +29,7 @@ def optimize(groups, *, budget=MAX_NODES):
             if t is not None:
                 selected[k]=t;add(t,used);frames+=t[3];score+=t[4]
         return (frames,score),selected
-    for keys in sorted(components.values(),key=min):
+    for keys in sorted(components,key=min):
         chronological=sorted(keys)
         scarce=sorted(keys,key=lambda k:(len(groups[k]),-groups[k][0][3],k))
         base,chosen=greedy(chronological);best=base

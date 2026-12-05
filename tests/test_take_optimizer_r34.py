@@ -41,3 +41,14 @@ def test_independent_components_are_exact_even_on_large_board():
     groups={i:[(1,str(i),0,90,800)] for i in range(1000)}
     chosen,report=optimize(groups,budget=0)
     assert len(chosen)==1000 and report['optimal'] and report['components']==1000
+
+
+def test_disjoint_conflict_clusters_prove_large_board():
+    groups={}
+    for i in range(30):
+        groups[2*i+1]=[(1,'long-source',i*90,90,990),(2,'alternate',i*90,90,750)]
+        groups[2*i+2]=[(1,'long-source',i*90,90,900)]
+    selected,report=optimize(groups)
+    assert report['components']==30 and report['optimal']
+    assert report['covered_frames']==5400 and report['greedy_frames']==2700
+    assert len(selected)==60 and report['nodes']<1000

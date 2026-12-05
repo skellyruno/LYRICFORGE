@@ -198,8 +198,8 @@ def test_multicamera_caption_workflow(tmp_path):
             if exe:
                 template_dir=tmp_path/'blender-templates';template_dir.mkdir()
                 template=template_dir/'performance.blend'
-                setup="import bpy; from mathutils import Vector; s=bpy.context.scene; s.frame_start=1; c=s.camera; c.name='SKELL_WIDE'; c.location=(5,-7,4); c.rotation_euler=(Vector((0,0,0))-c.location).to_track_quat('-Z','Y').to_euler(); ob=bpy.data.objects['Cube']; ob.rotation_euler.z=0; ob.keyframe_insert(data_path='rotation_euler',frame=1); ob.rotation_euler.z=1.5; ob.keyframe_insert(data_path='rotation_euler',frame=24); bpy.ops.wm.save_as_mainfile(filepath="+repr(str(template))+")"
-                subprocess.run([exe,'--background','--factory-startup','-t','2','--python-exit-code','1','--python-expr',setup],check=True,timeout=90,stdout=subprocess.DEVNULL)
+                setup=Path('tests/blender_stage_fixture_r53.py').resolve()
+                subprocess.run([exe,'--background','--factory-startup','-t','2','--python-exit-code','1','--python',str(setup),'--',str(template)],check=True,timeout=90,stdout=subprocess.DEVNULL)
                 old_env={k:os.environ.get(k) for k in ('SKELL_BLENDER','SKELL_BLENDER_TEMPLATES')}
                 os.environ.update(SKELL_BLENDER=exe,SKELL_BLENDER_TEMPLATES=str(template_dir))
                 try:
@@ -225,7 +225,10 @@ def test_multicamera_caption_workflow(tmp_path):
                     dest=proof/'r26-blender-board-take.mp4';dest.write_bytes(movie.body())
                     meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dest)]))
                     assert len(meta['streams'])==1 and int(meta['streams'][0]['nb_frames'])==24
-                    page.wait_for_function("document.querySelector('#seqBlenderVideo').videoWidth>0")
+                    page.wait_for_function("document.querySelector('#seqBlenderVideo').readyState>=2")
+                    page.locator('#seqBlenderVideo').evaluate("v=>{v.pause();v.currentTime=.4}")
+                    page.wait_for_function("(()=>{const v=document.querySelector('#seqBlenderVideo');return !v.seeking&&v.readyState>=2&&Math.abs(v.currentTime-.4)<.05})()")
+                    assert take['quality'] is not None,take
                     page.locator('#seqBlenderPanel').screenshot(path=str(proof/'r26-blender-provider-wide.png'))
                     page.set_viewport_size({'width':860,'height':720})
                     page.locator('#seqBlenderPanel').screenshot(path=str(proof/'r26-blender-provider-compact.png'))

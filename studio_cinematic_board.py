@@ -92,9 +92,14 @@ def assess(assets,key,offset,length):
     from studio_sequence_shot_scan import _features
     a=assets[key];p=Path(a['path']).resolve();hi=a.get('approved_range',(0,math.floor(a['duration']*30)))[1]
     before=asset_version(assets,key,offset,length)
-    rows=_features(str(p),offset,length,min(a['duration'],hi/30))
+    if any(a.get(provider+'_take') for provider in ('blender','comfy','talkinghead','emblem')):
+        from studio_generated_quality import assess as generated_assess
+        score=generated_assess(p,offset,length)
+    else:
+        rows=_features(str(p),offset,length,min(a['duration'],hi/30))
+        score=next((float(q) for q,at in rows if at==offset),None)
     if before!=asset_version(assets,key,offset,length):raise ValueError('Media changed during review')
-    return next((float(q) for q,at in rows if at==offset),None)
+    return score
 
 
 def review(board,state,assets,*,direction=False):

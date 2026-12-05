@@ -94,3 +94,11 @@ def test_quality_rank_and_finishing_keys():
     import studio_cinematic_effects as fx
     for x in rows:
         l=x['layer'];k=fx.validate(l['effects'],600);assert k[0]['frame']==l['offset'] and k[-1]['frame']==l['offset']+l['length']-1
+
+
+def test_long_lyric_does_not_make_ungeneratable_shot():
+    x=song()
+    r=m.plan(x,lyrics=[{'start':0,'end':480,'text':'Long supplied lyric line'}])
+    assert r['shots'][0]['start']==0 and r['shots'][-1]['end']==480
+    assert all(24<=s['end']-s['start']<=180 for s in r['shots'])
+    assert any(s['review_lyric_split'] for s in r['shots'])

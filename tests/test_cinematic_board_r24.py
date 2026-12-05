@@ -81,3 +81,15 @@ def test_archive_preserves_authored_board(tmp_path):
     with pytest.raises(b.Conflict):st.archive(2)
     with pytest.raises(ValueError):st.archive(3)
     assert st.edit(3,cmd,s,a)['revision']==4
+
+
+def test_generated_take_qualification_preserves_manual_scores(tmp_path):
+    a,s,cmd=fixture(tmp_path)
+    p=tmp_path/'generated.mp4'
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=black:s=320x180:r=30:d=3','-vf','drawbox=x=110:y=30:w=100:h=110:color=green:t=fill','-c:v','libx264','-threads','1',str(p)],check=True)
+    a['generated']={'path':p,'duration':3.,'has_video':True,'blender_take':{'settings':{'frames':90},'shot':1}}
+    board=b.mutate(b.new_board(),cmd,s,a)
+    board=b.mutate(board,{'op':'take','shot':1,'asset':'clip','offset':30},s,a,lambda *args:.72)
+    board=b.mutate(board,{'op':'take','shot':1,'asset':'generated','offset':0},s,a)
+    assert board['shots'][0]['takes'][0]['quality']==.72
+    assert board['shots'][0]['takes'][1]['quality']>=.35

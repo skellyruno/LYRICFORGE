@@ -88,3 +88,19 @@ def test_api_does_not_publish_failed_review(tmp_path,monkeypatch):
     assert not list(tmp_path.glob('.sequence-export-*'))
     for ext in ('mp4','vtt','ass','json'):
         assert client.get(url+'/output/'+job+'.'+ext).status_code==404
+
+
+def test_fractional_edit_audio_packet_clock(tmp_path,monkeypatch):
+    source=tmp_path/'source.mp4';out=tmp_path/'edit.mp4'
+    ff('-f','lavfi','-i','testsrc2=s=160x90:r=30','-frames:v','31','-c:v','libx264','-threads','1','-video_track_timescale','30000',source)
+    a={'source':{'path':source,'duration':31/30,'has_video':True,'has_audio':False}}
+    r=renderer.render(seq.initial(a),a,out,width=160,height=90)
+    assert r['review']['frames']==31 and r['review']['audio_packet_clock_verified']
+    assert r['review']['av_delta_ms']==0
+    original=quality.probe
+    def gap(path,*args):
+        result=original(path,*args)
+        if 'packet=pts,duration' in args:result['packets'].pop(3)
+        return result
+    monkeypatch.setattr(quality,'probe',gap)
+    with pytest.raises(RuntimeError,match='audio packet coverage'):quality.verify(out,31,160,90)
