@@ -450,7 +450,7 @@ def run_desktop(home: Path, safe_mode: bool = False,
     def log_stage(stage: str) -> None:
         # Startup diagnostics let us distinguish Python import delay from
         # WebView2 initialization or project-level media loading.
-        print(f"[startup] {stage}: {time.monotonic() - started:.2f}s",
+        print(f"[startup] {stage}: {time.monotonic() - started:.2f}s [pid={os.getpid()}]",
               file=sys.stderr, flush=True)
 
     log_stage("begin" + (" (safe WebView2 profile, software rendering)" if safe_mode else ""))

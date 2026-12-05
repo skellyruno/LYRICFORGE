@@ -15,6 +15,7 @@ import time
 import uuid
 from urllib.parse import urlencode
 from studio_comfy_preflight import inspect_graph
+from studio_comfy_delivery import run_conform, verify_clock, publish_new
 
 MAX_JSON=2_000_000
 MAX_VIDEO=200*1024*1024
@@ -165,9 +166,10 @@ def normalize(src,dst,n,w,h,cancel):
     s=video[0];duration=float(s.get('duration',0));start=float(s.get('start_time',0))
     if (s.get('width'),s.get('height'))!=(w,h) or not math.isfinite(duration) or not n/30-.02<=duration<=n/30+2 or not math.isfinite(start) or abs(start)>.034:raise ValueError('Generated footage does not cover the requested clock/dimensions')
     cancel()
-    subprocess.run(['ffmpeg','-v','error','-nostdin','-threads','2','-i',str(src),'-an','-vf','fps=30','-frames:v',str(n),'-c:v','libx264','-threads','2','-crf','18','-pix_fmt','yuv420p','-video_track_timescale','30000',str(dst)],check=True,timeout=120)
+    run_conform(['ffmpeg','-v','error','-nostdin','-threads','2','-i',str(src),'-an','-vf','fps=30','-frames:v',str(n),'-c:v','libx264','-threads','2','-crf','18','-pix_fmt','yuv420p','-video_track_timescale','30000',str(dst)],cancel)
     rows=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dst)],timeout=20))['streams']
     if len(rows)!=1 or rows[0].get('avg_frame_rate')!='30/1' or int(rows[0].get('nb_frames',0))!=n:raise ValueError('Generated take failed exact frame-count check')
+    verify_clock(dst,n)
     cancel()
 
 
@@ -197,7 +199,8 @@ def _render(template,text,seed,n,refs,target,*,cancel,progress,expected_version)
         check=check_runtime(template)
         if check['template_sha256']!=version:raise ValueError('Workflow changed during runtime inspection')
         if check['status']!='compatible':raise ValueError('ComfyUI preflight: '+'; '.join(check['issues'])[:240])
-    c=Client(port);prompt_id=None;target=Path(target).resolve()
+    c=Client(port);prompt_id=None;target=Path(target).absolute()
+    if target.exists() or target.is_symlink():raise ValueError('Refusing to overwrite generated take')
     try:
         cancel();names=[]
         for png in refs:cancel();names.append(c.upload(png))
@@ -219,7 +222,7 @@ def _render(template,text,seed,n,refs,target,*,cancel,progress,expected_version)
             c.request('GET',output_file(history,t['output_node']),target=src,limit=MAX_VIDEO,cancel=cancel)
             normalize(src,dst,n,t['width'],t['height'],cancel)
             if read_template(path)[1]!=version:raise ValueError('Workflow changed during generation')
-            os.replace(dst,target)
+            cancel();publish_new(dst,target)
         progress(100)
         return {'template':template,'template_sha256':version,'frames':n,'width':t['width'],'height':t['height'],'seed':seed,'engine':'comfyui-local','native_frames':native_frames(t,n),'prompt_id':prompt_id,'reference_sha256':[hashlib.sha256(p).hexdigest() for p in refs],'prompt_sha256':hashlib.sha256(text.strip().encode()).hexdigest()}
     except BaseException:
