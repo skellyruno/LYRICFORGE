@@ -126,6 +126,16 @@ def test_music_direction_controls(tmp_path):
             page.wait_for_function('typeof window.SkellyMake?.open === "function" && !!window.SkellyUI')
             page.evaluate("window.SkellyMake.open('mv')")
             form=page.locator('#makeForm');form.wait_for(state='visible')
+            page.locator('[name=direction]').select_option('rural')
+            lyrics=page.locator('[name=lyrics_lrc]')
+            lyrics.fill('[00:01.50]into the *dark*')
+            assert lyrics.input_value()=='[00:01.50]into the *dark*'
+            for width,name in [(1280,'wide'),(860,'compact')]:
+                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                field=lyrics.locator('..')
+                field.screenshot(path='r44-lyrics-'+name+'.png')
+                assert field.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+            page.set_viewport_size({'width':1280,'height':900})
             page.locator('[name=direction]').select_option('golden')
             page.locator('[name=direction_secondary]').select_option('noir')
             page.locator('[name=direction_blend]').evaluate("e=>{e.value=65;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}")

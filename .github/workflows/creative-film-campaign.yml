@@ -5,6 +5,9 @@ on:
       - 'scripts/render_creative_campaign.py'
       - 'tools/sentinel_rig/**'
       - 'studio_rig_motion.py'
+      - 'studio_emblem_mesh.py'
+      - 'render_emblem_stage.py'
+      - 'tests/test_emblem_mesh_r44.py'
       - '.github/workflows/creative-film-campaign.yml'
   workflow_dispatch:
 permissions:
@@ -62,12 +65,14 @@ jobs:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri ffmpeg fonts-dejavu-core blender python3-numpy xvfb xauth
       - run: python -m pip install numpy scikit-image vtk==9.6.2 trimesh Pillow opencv-python-headless psutil pytest
-      - run: python -m pytest -q tools/sentinel_rig/test_rig.py tools/sentinel_rig/test_rig_motion.py
+      - run: python -m pytest -q tools/sentinel_rig/test_rig.py tools/sentinel_rig/test_rig_motion.py tests/test_emblem_mesh_r44.py
       - run: |
           for START in 0 90 180; do
             python tools/sentinel_rig/render_rig.py --out tools/sentinel_rig/final --start "$START" --frames 90
           done
           python tools/sentinel_rig/assemble.py
+      - name: Render approved built-in emblem as actual 3D geometry
+        run: python render_emblem_stage.py static/skelly-skull.png emblem-stage-proof --frames 90
       - name: Verify Blender's own Python NumPy dependency before import
         run: blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python-expr "import sys,numpy; print(sys.version,numpy.__version__,numpy.__file__)"
       - run: blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/sentinel_rig/blender_bridge.py -- tools/sentinel_rig/final/Sentinel-Rig.glb tools/sentinel_rig/final/templates
@@ -91,4 +96,5 @@ jobs:
             tools/sentinel_rig/final/*.json
             tools/sentinel_rig/final/*.jpg
             tools/sentinel_rig/final/templates/
+            emblem-stage-proof/
           if-no-files-found: warn

@@ -81,7 +81,7 @@ def pick_segments(cuts: list[dict], sources: list[dict], seed: int = 7) -> tuple
 
 def build_mv_render(song: Path, segments: list[dict], passes: list[dict], out_w: int, out_h: int, fps: int, output: Path,
                     encode: list[str], *, duration: float, ass_name: str | None = None, seed: int = 7,
-                    script_name: str = "mv_graph.txt", direction: dict | None = None, emblem_events=None, emblem_images=None, audio_copy=False) -> tuple[list[str], str, float]:
+                    script_name: str = "mv_graph.txt", direction: dict | None = None, emblem_events=None, emblem_images=None, audio_copy=False, lyric_ass_name: str | None = None) -> tuple[list[str], str, float]:
     """One FFmpeg pass: every cut trimmed from its footage, punched in on strong beats, white-flashed at the drops."""
     import studio_mv_direction as directions
     direction = direction or directions.resolve()
@@ -142,7 +142,7 @@ def build_mv_render(song: Path, segments: list[dict], passes: list[dict], out_w:
                 chain.append(f"eq=brightness='{local['accent']:.6f}*max(0,1-t/0.12)':eval=frame")
         parts.append(f"[r{n}_{j}]" + ",".join(chain) + f"[v{k}]")
         labels.append(f"[v{k}]")
-    tail = ",ass=" + ass_name if ass_name else ""
+    tail = "".join(",ass=" + name for name in (ass_name,lyric_ass_name) if name)
     parts.append("".join(labels) + f"concat=n={len(segments)}:v=1:a=0[vc]")
     if emblem_events:
         from studio_mv_emblem import graph

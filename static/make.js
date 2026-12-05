@@ -49,6 +49,7 @@ const TABS = [
       { name: 'emblem_assets', label: 'Custom emblems (up to 4 PNGs)', type: 'file', accept: 'image/png', multiple: true, wide: true, hint: 'Optional. Rotate artwork between signature events.' },
       { name: 'emblem_ending_seconds', label: 'Closing emblem duration', type: 'select', value: '1.2', options: [['1.2','1.2 seconds'],['2','2 seconds'],['3','3 seconds'],['5','5 seconds']] },
       { name: 'emblem_size', label: 'Emblem size', type: 'select', value: 'medium', options: [['small','Small'],['medium','Medium'],['large','Large']] },
+      { name: 'lyrics_lrc', label: 'Timed lyrics (optional LRC)', type: 'textarea', wide: true, max: 80000, remember: false, hint: 'One line per timestamp, e.g. [00:12.40]into the *dark*. Asterisks mark crimson emphasis. Blank timed lines clear captions; line ends are estimated. Review your timing.' },
       ASPECT, RES,
       { name: 'title', label: 'Song title (optional)', type: 'text', max: 70 }, { name: 'artist', label: 'Artist (optional)', type: 'text', max: 60 },
       WATERMARK, ENDCARD] },
@@ -297,7 +298,7 @@ function remember(tab) {
     for (const k of Object.keys(kindAccepts)) if (fitsKind(tab, k)) m.kindTab[k] = tab.id;
     for (const field of tab.fields) {
       const node = state.inputs.get(field.name);
-      if (!node || !node.ctl || field.type === 'file' || field.type === 'checks') continue;
+      if (!node || !node.ctl || field.remember === false || field.type === 'file' || field.type === 'checks') continue;
       saved[field.name] = field.type === 'check' ? !!node.ctl.checked : String(node.ctl.value ?? '').slice(0, 400);
     }
     m.values[tab.id] = saved;
@@ -307,7 +308,7 @@ function restore(tab) {
   const saved = (memLoad().values || {})[tab.id]; if (!saved || typeof saved !== 'object') return;
   for (const field of tab.fields) {
     const node = state.inputs.get(field.name); const v = saved[field.name];
-    if (!node || !node.ctl || v === undefined || field.type === 'file' || field.type === 'checks') continue;
+    if (!node || !node.ctl || v === undefined || field.remember === false || field.type === 'file' || field.type === 'checks') continue;
     if (field.type === 'check') { if (typeof v === 'boolean') node.ctl.checked = v; continue; }
     if (field.type === 'select' && !field.options.some(([value]) => value === v)) continue;
     node.ctl.value = String(v);
@@ -337,7 +338,7 @@ function fieldNode(field) {
     wrap.append(el('span', {text:field.label}),input,output);
     wrap.ctl=input;wrap.sync=()=>{const v=Number(input.value);output.textContent=(100-v)+'% primary  /  '+v+'% secondary';};input.addEventListener('input',wrap.sync);wrap.sync();return wrap;
   } else if (field.type === 'textarea') {
-    input = el('textarea', { name: field.name, rows: '5', maxlength: '1200' }); input.value = field.value || '';
+    input = el('textarea', { name: field.name, rows: '5', maxlength: String(field.max || 1200) }); input.value = field.value || '';
   } else if (field.type === 'check') {
     input = el('input', { type: 'checkbox', name: field.name }); input.checked = !!field.value;
   } else if (field.type === 'file') {

@@ -56,6 +56,9 @@ def plan(analysis,duration,profile,intensity='auto',fps=30):
     intro=min(round(3*fps),total//4);outro=total-min(round(2.5*fps),total//4)
     beats=analysis.get('beats',[]) if analysis.get('confidence',0)>=.5 else []
     anchors={round(t*fps):.35 for t in beats if 0<t<duration}
+    for t in analysis.get('lyric_boundaries',[]):
+        f=round(t*fps)
+        if 0<f<total:anchors[f]=max(.78,anchors.get(f,0))
     for cue in analysis.get('cues',[]):
         t=round(cue['time']*fps);s=float(cue['strength'])
         if 0<t<total and s>=.68:anchors[t]=max(s,anchors.get(t,0))
@@ -89,7 +92,11 @@ def plan(analysis,duration,profile,intensity='auto',fps=30):
 def source_rank(source,role):
     tone=palette(source.get('rural_palette',[]))
     preferred={'establish':'neutral','closing':'neutral','performance':'red','contrast':'cyan','accent':'cyan'}.get(role)
-    return 0 if tone==preferred else 2 if tone in ('dark','unknown') else 1
+    color=0 if tone==preferred else 2 if tone in ('dark','unknown') else 1
+    evidence=source.get('rural_role_evidence',{}).get('source_role','unknown')
+    if role=='performance':return color+(0 if evidence=='person_candidate' else 2 if evidence=='not_detected' else 1)
+    if role in ('establish','closing'):return color+(1 if evidence=='person_candidate' else 0)
+    return color
 
 
 def finish(segments,cuts,sources,profile):

@@ -3287,7 +3287,7 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
                              direction: str = Form("original"), direction_secondary: str = Form("original"),
                              direction_blend: float = Form(0), camera: str = Form("auto"), grade: str = Form("auto"), accents: str = Form("auto"),
                              timing: str = Form("grid"), opening_direction: str = Form("auto"), ending_direction: str = Form("auto"),
-                             emblem_opening: str = Form("off"), emblem_accents: str = Form("off"), emblem_ending: str = Form("off"), emblem_ink: str = Form("white"), emblem_size: str = Form("medium"), performance_mode: str = Form("off"), source_clock: str = Form("montage"), emblem_assets: list[UploadFile] | None = File(None), emblem_hex: str = Form(""), lowlight: str = Form("follow"), audio_copy: bool = Form(False), ending_hold: int = Form(0), emblem_ending_seconds: float = Form(1.2)):
+                             emblem_opening: str = Form("off"), emblem_accents: str = Form("off"), emblem_ending: str = Form("off"), emblem_ink: str = Form("white"), emblem_size: str = Form("medium"), performance_mode: str = Form("off"), source_clock: str = Form("montage"), emblem_assets: list[UploadFile] | None = File(None), emblem_hex: str = Form(""), lowlight: str = Form("follow"), audio_copy: bool = Form(False), ending_hold: int = Form(0), emblem_ending_seconds: float = Form(1.2), lyrics_lrc: str = Form("")):
     try:
         direction_profile=mv_direction.resolve(direction,direction_secondary,direction_blend,camera=camera,grade=grade,accents=accents)
         if timing not in ('grid','adaptive','narrative','vocal') or opening_direction not in ('auto',*mv_direction.PROFILES) or ending_direction not in ('auto',*mv_direction.PROFILES):raise ValueError('Invalid timing or section direction')
@@ -3316,6 +3316,10 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
             raise HTTPException(400, "The song file has no audio")
         if not 10 <= info["duration"] <= MV_MAX_SONG_SECONDS:
             raise HTTPException(400, f"The song must be between 10 seconds and {MV_MAX_SONG_SECONDS // 60} minutes long")
+        if lyrics_lrc.strip():
+            import studio_mv_lyrics as mv_lyrics
+            try:mv_lyrics.parse(lyrics_lrc,round(info["duration"]*30))
+            except ValueError as exc:raise HTTPException(400,str(exc)) from exc
         if audio_copy:
             try:mv_lib.validate_audio_copy(track)
             except ValueError as exc:raise HTTPException(400,str(exc)) from exc
@@ -3340,7 +3344,7 @@ async def create_music_video(song: UploadFile = File(...), footage: list[UploadF
             files[f'emblem{n}']=dest
         opts = {**demo_options({"aspect": aspect, "resolution": resolution, "title": title, "watermark": watermark,
                                 "endcard": endcard}),
-                "intensity": intensity if intensity in (*beat.INTENSITY,"auto") else "medium", "artist": edit._clip_text(artist, 60), "direction":direction_profile,"timing":timing,"opening_direction":opening_direction,"ending_direction":ending_direction,"emblem":emblem,"performance_mode":performance_mode,"source_clock":source_clock,"lowlight":lowlight,"audio_copy":audio_copy,"ending_hold":ending_hold}
+                "intensity": intensity if intensity in (*beat.INTENSITY,"auto") else "medium", "artist": edit._clip_text(artist, 60), "direction":direction_profile,"timing":timing,"opening_direction":opening_direction,"ending_direction":ending_direction,"emblem":emblem,"performance_mode":performance_mode,"source_clock":source_clock,"lowlight":lowlight,"audio_copy":audio_copy,"ending_hold":ending_hold,"lyrics_lrc":lyrics_lrc}
         project_id = demo_project("mv", opts["title"] or "Music video", files, {"options": opts})
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -3362,6 +3366,9 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
             jobs[job_id].update(stage="mv_analyze", progress=3)
         samples=sa.decode_mono(song, rate=beat.RATE, length=duration)
         analysis = beat.analyze(samples,duration)
+        import studio_mv_lyrics as mv_lyrics
+        lyric_rows=mv_lyrics.parse(opts['lyrics_lrc'],round(duration*30)) if opts.get('lyrics_lrc','').strip() else []
+        if lyric_rows:analysis['lyric_boundaries']=[r['start']/30 for r in lyric_rows]
         timing=opts.get("timing","grid")
         import studio_mv_rural as rural
         rural_mode=rural.active(opts.get("direction") or mv_direction.resolve())
@@ -3400,6 +3407,13 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         synchronized=opts.get("source_clock","montage")=="synchronized"
         lowlight=opts.get("lowlight","follow");rescue=direction_profile["grade"]!="off" and (lowlight=="auto" or lowlight=="follow" and direction_profile["primary"]=="signature")
         sources = []
+        rural_model=None
+        if rural_mode and os.environ.get('SKELLYMOTION_PERFORMER_MODELS'):
+            try:
+                from studio_performer import Performer
+                rural_model=Performer(mask=True)
+            except (ImportError,OSError,RuntimeError,ValueError):
+                rural_model=None
         for n, path in enumerate(footage):
             info = clips.probe_media(path)
             track = edit.activity_track(path, 0.0, min(info["duration"], 600.0), fps=1, w=64, h=36)
@@ -3419,6 +3433,12 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                 sources[-1]['motion']=performance.observe(path,min(info['duration'],duration if synchronized else 480.),cancel=lambda:check_cancel(job_id))
             if rural_mode:
                 sources[-1]['rural_palette']=rural.observe(path,min(info['duration'],duration if synchronized else 480.),cancel=lambda:check_cancel(job_id))
+                if rural_model is not None:
+                    from studio_mv_role_evidence import observe as observe_roles
+                    try:sources[-1]['rural_role_evidence']=observe_roles(path,min(info['duration'],duration if synchronized else 480.),rural_model,cancel=lambda:check_cancel(job_id))
+                    except (OSError,RuntimeError,ValueError,subprocess.TimeoutExpired):
+                        check_cancel(job_id)
+                        sources[-1]['rural_role_evidence']={'source_role':'unknown','scope':'inference unavailable'}
             if narrative_mode:
                 try:
                     sources[-1]['motifs']=motifs.observe(path,min(info['duration'],duration if synchronized else 480.),cancel=lambda:check_cancel(job_id))
@@ -3455,6 +3475,10 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         if opts["title"] or opts["artist"]:
             viz_lib.write_title_ass(p / "mv_title.ass", brand, W, H, opts["title"], opts["artist"] or brand["name"], duration)
             ass_name = "mv_title.ass"
+        lyric_ass_name=None
+        if lyric_rows:
+            lyric_ass_name='mv_lyrics.ass'
+            (p/lyric_ass_name).write_text(mv_lyrics.build(lyric_rows,W,H,title=bool(ass_name)),encoding='utf-8-sig')
         profile = perf.profile_config(settings["performanceMode"])
         child = new_child_job(job_id, project_id, settings, 22, 56)
         temporary = p / f"render-{child}.mp4"
@@ -3464,7 +3488,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         def build(codec: str, target: Path, script: str):
             return mv_lib.build_mv_render(song, segments, passes, W, H, fps, target,
                                           perf.encode_args(codec, settings["renderSpeed"], W, H, profile["threads"]),
-                                          duration=duration, ass_name=ass_name, script_name=script,direction=direction_profile,emblem_events=emblem_events,emblem_images=emblem_images,audio_copy=opts.get("audio_copy",False))
+                                          duration=duration, ass_name=ass_name, script_name=script,direction=direction_profile,emblem_events=emblem_events,emblem_images=emblem_images,audio_copy=opts.get("audio_copy",False),lyric_ass_name=lyric_ass_name)
         seconds = encode_graph(child, settings, p, build, temporary)
         temporary.replace(p / "music_video_raw.mp4")
         finish_child(child)
@@ -3478,7 +3502,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                                 elapsed_seconds=round(time.monotonic() - started, 2),
                                 outputs={"video": file_url(project_id, "music_video.mp4"), "seconds": round(seconds, 1),
                                          "bpm": analysis["bpm"], "cuts": len(segments), "clips": len(footage),
-                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"scratch_alignment":[{"clip":i+1,"match":source.get("alignment")} for i,source in enumerate(sources)] if scratch else [],"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"rural_direction":rural_report,"closing_hold_seconds":sum(seg["length"] for seg in segments if seg.get("closing_hold")),"motif_protected":motif_protected,"motif_candidates":[{"clip":i+1,"pairs":src.get("motifs",[]),"unavailable":src.get("motifs_unavailable",False)} for i,src in enumerate(sources)] if narrative_mode else [],"confidence": confidence,
+                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"scratch_alignment":[{"clip":i+1,"match":source.get("alignment")} for i,source in enumerate(sources)] if scratch else [],"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"rural_direction":rural_report,"rural_role_evidence":[{"clip":i+1,**src.get("rural_role_evidence",{"source_role":"unknown","scope":"optional model not configured"})} for i,src in enumerate(sources)] if rural_mode else [],"closing_hold_seconds":sum(seg["length"] for seg in segments if seg.get("closing_hold")),"motif_protected":motif_protected,"motif_candidates":[{"clip":i+1,"pairs":src.get("motifs",[]),"unavailable":src.get("motifs_unavailable",False)} for i,src in enumerate(sources)] if narrative_mode else [],"confidence": confidence,
                                          "warning": ("Local vocal model unavailable or no reliable phrases; acoustic narrative timing used." if timing=="vocal" and vocal_status!="recognized_candidates" else None) if narrative_mode else None if confidence >= beat.LOW_CONFIDENCE else
                                          "This song has no clear, steady beat, so the cuts follow a best-guess grid and may feel arbitrary. "
                                          "Music videos work best with a regular tempo."})
