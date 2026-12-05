@@ -86,7 +86,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('artwork',type=Path);p.add_argument('out',type=Path);p.add_argument('--width',type=int,default=1280);p.add_argument('--height',type=int,default=720);p.add_argument('--frames',type=int,default=90);p.add_argument('--motion',choices=('orbit','locked','push'),default='orbit');p.add_argument('--finish',choices=('steel','crimson','transform'),default='transform');p.add_argument('--framing',choices=('wide','medium','close','detail'),default='medium');a=p.parse_args()
     if (a.width,a.height) not in ((640,360),(1280,720),(1920,1080)) or not 24<=a.frames<=180:raise ValueError('Unsupported proof clock')
     a.out.mkdir(parents=True,exist_ok=False);report=export_glb(a.artwork,a.out/'Emblem.glb');v,f=mesh(a.artwork);r=Stage(v,f,a.width,a.height,duration=a.frames/30,motion=a.motion,finish=a.finish,framing=a.framing);video=a.out/'Emblem-Stage.mp4';started=time.monotonic()
-    proc=subprocess.Popen(['ffmpeg','-v','error','-nostdin','-f','rawvideo','-pix_fmt','rgb24','-s',f'{a.width}x{a.height}','-r','30','-i','-','-an','-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-crf','17','-video_track_timescale','30000',str(video)],stdin=subprocess.PIPE)
+    proc=subprocess.Popen(['ffmpeg','-v','error','-nostdin','-f','rawvideo','-pix_fmt','rgb24','-s',f'{a.width}x{a.height}','-r','30','-i','-','-an','-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-crf','17','-video_track_timescale','30000','-movflags','+faststart',str(video)],stdin=subprocess.PIPE)
     try:
         for i in range(a.frames):proc.stdin.write(r.frame(i/30).tobytes())
         proc.stdin.close()

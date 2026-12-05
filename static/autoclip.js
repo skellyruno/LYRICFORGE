@@ -1195,7 +1195,7 @@ on('seqNleReport','click',()=>{if(seqNleCurrent()&&!seqBusy)seqSaveBlob(JSON.str
 on('seqFormat','change',()=>{seqNleClear();seqNleSync();});
 let seqBlenderTemplates=[],seqComfyTemplates=[];
 function seqBlenderClear(){const v=$('seqBlenderVideo');v.pause();v.hidden=true;v.removeAttribute('src');v.load();$('seqBlenderStatus').textContent='';}
-function seqBlenderShow(url){const v=$('seqBlenderVideo');v.src=url;v.hidden=false;}
+function seqBlenderShow(url){const v=$('seqBlenderVideo');v.preload='auto';v.src=url;v.hidden=false;}
 function seqBlenderSync(current,shot){
  const picker=$('seqBlenderTemplate');seqStemOptions(picker,seqBlenderTemplates.map(x=>[x,x]),'Choose installed scene');
  const ready=current&&shot&&shot.end-shot.start>=24&&shot.end-shot.start<=180&&shot.takes.length<8&&!seqBoard?.data.review.issues.length&&!!picker.value;
@@ -1203,7 +1203,7 @@ function seqBlenderSync(current,shot){
  if(!seqBlenderTemplates.length)$('seqBlenderStatus').textContent='No trusted Blender scenes configured. Set SKELL_BLENDER and SKELL_BLENDER_TEMPLATES on the local server.';
 }
 function seqComfyClear(){const v=$('seqComfyVideo');v.pause();v.hidden=true;v.removeAttribute('src');v.load();$('seqComfyStatus').textContent='';}
-function seqComfyShow(url){const v=$('seqComfyVideo');v.src=url;v.hidden=false;}
+function seqComfyShow(url){const v=$('seqComfyVideo');v.preload='auto';v.src=url;v.hidden=false;}
 function seqComfySync(current,shot){
  const picker=$('seqComfyTemplate'),count=shot?.references.length||0,options=seqComfyTemplates.filter(t=>t.references===count);
  seqStemOptions(picker,options.map(t=>[t.id,t.id+' · '+t.width+'×'+t.height+' · '+t.references+' refs']),'Choose compatible workflow');
@@ -1215,7 +1215,7 @@ function seqComfySync(current,shot){
  else if(!options.length)$('seqComfyStatus').textContent='No installed workflow accepts all '+count+' assigned references.';
 }
 function seqEmblemClear(){const v=$('seqEmblemVideo');v.pause();v.hidden=true;v.removeAttribute('src');v.load();$('seqEmblemStatus').textContent='';}
-function seqEmblemShow(url){const v=$('seqEmblemVideo');v.src=url;v.hidden=false;}
+function seqEmblemShow(url){const v=$('seqEmblemVideo');v.preload='auto';v.src=url;v.hidden=false;}
 function seqEmblemSync(current,shot){
  const configured=!!seqState?.emblem_configured,n=shot?shot.end-shot.start:0,ready=current&&configured&&n>=24&&n<=180&&shot.takes.length<8&&!seqBoard.data.review.issues.length;
  for(const id of ['seqEmblemFormat','seqEmblemMotion','seqEmblemFinish'])$(id).disabled=!current||!configured;
@@ -1225,7 +1225,7 @@ function seqEmblemSync(current,shot){
 }
 on('seqEmblemGenerate','click',()=>seqGenerateTake('emblem'));
 function seqPortraitClear(){const v=$('seqPortraitVideo');v.pause();v.hidden=true;v.removeAttribute('src');v.load();$('seqPortraitStatus').textContent='';}
-function seqPortraitShow(url){const v=$('seqPortraitVideo');v.src=url;v.hidden=false;}
+function seqPortraitShow(url){const v=$('seqPortraitVideo');v.preload='auto';v.src=url;v.hidden=false;}
 function seqPortraitSync(current,shot){
  const board=seqBoard?.data.board,track=board?.soundtrack,at=(track?.at||0)+(shot?.start||0),n=shot?shot.end-shot.start:0;
  const refs=(board?.references||[]).filter(r=>r.kind==='character'&&shot?.references.includes(r.id));
@@ -1324,7 +1324,7 @@ async function seqCompareRun(){
  try{const r=await post('/api/projects/'+id+'/sequence/take-comparison',{revision,board_revision,shot});const job=await runJob(r.job_id,j=>{if(id===studio.id&&epoch===seqEpoch)showStatus(root,j);});if(key!==seqCompareIdentity())return;
  const out=job.outputs;seqCompareKey=key;root.textContent=out.takes.length+' takes · '+out.references.length+' references · sampled at 8 fps';$('seqCompareImage').src=out.image;$('seqCompareImage').hidden=false;
  for(const t of out.takes){const line=document.createElement('div');line.textContent='Take '+t.id+': '+[t.black_ranges.length?t.black_ranges.length+' dark range(s)':'',t.still_ranges.length?t.still_ranges.length+' still range(s)':'',t.cut_candidates.length?t.cut_candidates.length+' internal cut(s)':''].filter(Boolean).join(' · ');if(line.textContent.endsWith(': '))line.textContent+='no sampled flags';$('seqCompareWarnings').append(line);}
- const appearance=out.appearance;if(appearance?.status==='sampled'){const section=document.createElement('div');section.className='board-direction-evidence';const heading=document.createElement('strong');heading.textContent='Neural appearance evidence · 3 sampled frames per take';section.append(heading);for(const t of appearance.takes){if(t.temporal){const temporal=document.createElement('div');temporal.textContent='Take '+t.id+' · adjacent-frame similarity minimum '+t.temporal.minimum.toFixed(3);section.append(temporal);}for(const r of t.references){const line=document.createElement('div');line.textContent='Take '+t.id+' · '+r.kind+' '+r.name+' · median '+r.median.toFixed(3)+' · minimum '+r.minimum.toFixed(3);section.append(line);}}const notice=document.createElement('p');notice.textContent=appearance.notice+(appearance.sample_statistics?' '+appearance.sample_statistics.encoded+' unique model samples; '+appearance.sample_statistics.reused+' identical samples reused.':'');section.append(notice);$('seqCompareWarnings').append(section);}
+ const appearance=out.appearance;if(appearance?.status==='sampled'){const section=document.createElement('div');section.className='board-direction-evidence';const heading=document.createElement('strong');heading.textContent='Neural appearance evidence · 3 sampled frames per take';section.append(heading);for(const t of appearance.takes){if(t.temporal){const temporal=document.createElement('div');temporal.textContent='Take '+t.id+' · adjacent-frame similarity minimum '+t.temporal.minimum.toFixed(3);section.append(temporal);}for(const g of t.gallery||[]){const row=document.createElement('div');row.textContent='Take '+t.id+' · '+g.kind+' gallery ('+g.reference_count+' refs) · best-view minimum '+g.minimum.toFixed(3);section.append(row);}for(const r of t.references){const line=document.createElement('div');line.textContent='Take '+t.id+' · '+r.kind+' '+r.name+' · median '+r.median.toFixed(3)+' · minimum '+r.minimum.toFixed(3);section.append(line);}}const notice=document.createElement('p');notice.textContent=appearance.notice+(appearance.sample_statistics?' '+appearance.sample_statistics.encoded+' unique model samples; '+appearance.sample_statistics.reused+' identical samples reused.':'');section.append(notice);$('seqCompareWarnings').append(section);}
  else if(appearance&&appearance.status!=='no_eligible_references'){const line=document.createElement('div');line.textContent=appearance.notice||'Neural appearance evidence not configured; decoded picture review remains available.';$('seqCompareWarnings').append(line);}
  }catch(e){if(id===studio.id&&epoch===seqEpoch)root.textContent=e.message||String(e);}finally{seqBusy=false;studio.busy=false;if(id===studio.id&&epoch===seqEpoch)seqDraw();}
 }

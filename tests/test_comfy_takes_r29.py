@@ -61,6 +61,8 @@ def test_real_http_contract_and_video_conform(tmp_path,monkeypatch):
         out=tmp_path/'conformed.mp4';progress=[];result=c.render('take','A cinematic performance',7,30,[png],out,progress=progress.append)
         assert result['reference_sha256']==[hashlib.sha256(png).hexdigest()] and result['template_sha256']==hashlib.sha256(p.read_bytes()).hexdigest()
         assert result['prompt_id']==ident and progress==[15,75,100]
+        from studio_mp4_layout import faststart
+        assert faststart(out)
         assert log[1][1]['prompt']['1']['inputs']=={'text':'A cinematic performance','seed':7,'length':24,'image':log[0][1]}
         assert [x[0] for x in log]==['upload','prompt','history','view']
         v=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(out)]))['streams'];assert len(v)==1 and int(v[0]['nb_frames'])==30 and v[0]['avg_frame_rate']=='30/1'

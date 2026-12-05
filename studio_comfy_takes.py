@@ -168,7 +168,7 @@ def normalize(src,dst,n,w,h,cancel):
     s=video[0];duration=float(s.get('duration',0));start=float(s.get('start_time',0))
     if (s.get('width'),s.get('height'))!=(w,h) or not math.isfinite(duration) or not n/30-.02<=duration<=n/30+2 or not math.isfinite(start) or abs(start)>.034:raise ValueError('Generated footage does not cover the requested clock/dimensions')
     cancel()
-    run_conform(['ffmpeg','-v','error','-nostdin','-threads','2','-i',str(src),'-an','-vf','fps=30','-frames:v',str(n),'-c:v','libx264','-threads','2','-crf','18','-pix_fmt','yuv420p','-video_track_timescale','30000',str(dst)],cancel)
+    run_conform(['ffmpeg','-v','error','-nostdin','-threads','2','-i',str(src),'-an','-vf','fps=30','-frames:v',str(n),'-c:v','libx264','-threads','2','-crf','18','-pix_fmt','yuv420p','-video_track_timescale','30000','-movflags','+faststart',str(dst)],cancel)
     rows=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dst)],timeout=20))['streams']
     if len(rows)!=1 or rows[0].get('avg_frame_rate')!='30/1' or int(rows[0].get('nb_frames',0))!=n:raise ValueError('Generated take failed exact frame-count check')
     verify_clock(dst,n)

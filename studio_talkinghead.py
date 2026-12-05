@@ -106,7 +106,7 @@ def render(face,audio,target,*,port,frames,layout='landscape',emotion='neutral',
             if len(video)!=1:raise ValueError('Expected one video stream')
             s=video[0];duration=float(s.get('duration',0))
             if not 128<=s['width']<=4096 or not 128<=s['height']<=4096 or s['width']*s['height']>8_000_000 or not frames/30-.041<=duration<=frames/30+.25 or abs(float(s.get('start_time',0)))>.034:raise ValueError('Talking Head output clock or dimensions mismatch')
-            subprocess.run(['ffmpeg','-v','error','-nostdin','-threads','2','-i',str(raw),'-an','-vf',f'fps=30,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1','-frames:v',str(frames),'-c:v','libx264','-threads','2','-crf','18','-pix_fmt','yuv420p','-video_track_timescale','30000',str(out)],check=True,timeout=120)
+            subprocess.run(['ffmpeg','-v','error','-nostdin','-threads','2','-i',str(raw),'-an','-vf',f'fps=30,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1','-frames:v',str(frames),'-c:v','libx264','-threads','2','-crf','18','-pix_fmt','yuv420p','-video_track_timescale','30000','-movflags','+faststart',str(out)],check=True,timeout=120)
             check(out,frames,w,h);cancel();os.link(out,target)
         return {'provider':'talkinghead-local','job_id':ident,'frames':frames,'width':w,'height':h,'portrait_sha256':hashlib.sha256(png).hexdigest(),'audio_sha256':hashlib.sha256(wav).hexdigest(),'emotion':emotion,'head_motion':head_motion,'gestures':gestures,'audio_policy':'silent picture take; retain original timeline audio'}
     finally:LOCK.release()

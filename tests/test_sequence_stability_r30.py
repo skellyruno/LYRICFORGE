@@ -104,3 +104,28 @@ def test_fractional_edit_audio_packet_clock(tmp_path,monkeypatch):
         return result
     monkeypatch.setattr(quality,'probe',gap)
     with pytest.raises(RuntimeError,match='audio packet coverage'):quality.verify(out,31,160,90)
+
+
+def test_generated_preview_range_isolated_from_unrelated_media(tmp_path):
+    import studio_blender_takes as registry
+    source=tmp_path/'source.mp4';source.write_bytes(b'fixture')
+    movie=tmp_path/'take.mp4'
+    ff('-f','lavfi','-i','testsrc2=s=640x360:r=30:d=0.8','-c:v','libx264','-threads','1','-movflags','+faststart','-video_track_timescale','30000',movie)
+    settings={'template':'stage','frames':24,'width':640,'height':360}
+    ident=registry.publish(tmp_path,movie,settings,1,[])
+    (tmp_path/'sequence-blender'/'blender-ffffffffffffffff').mkdir()
+    def forbidden(*args):
+        raise AssertionError('Preview must not inspect unrelated media')
+    app=FastAPI()
+    app.include_router(api.build_router(project_dir=lambda p:tmp_path,
+        read_project=lambda p:{'kind':'clip_source','status':'ready','source_file':'source.mp4'},
+        broll_library=forbidden,brand_asset=forbidden,probe_media=forbidden,
+        register_job=forbidden,executor=None,jobs={},job_lock=Lock(),fail_job=forbidden,
+        check_cancel=forbidden,sanitize_settings=lambda a:{}))
+    client=TestClient(app);url='/api/projects/test/sequence/blender-media/'
+    response=client.get(url+ident,headers={'Range':'bytes=0-127'})
+    assert response.status_code==206 and response.content==movie.read_bytes()[:128]
+    assert response.headers['content-range'].startswith('bytes 0-127/')
+    assert client.get(url+'blender-1111111111111111').status_code==404
+    registry.asset(tmp_path,ident)['path'].write_bytes(b'corrupt')
+    assert client.get(url+ident).status_code==422

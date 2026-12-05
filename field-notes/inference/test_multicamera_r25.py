@@ -225,12 +225,19 @@ def test_multicamera_caption_workflow(tmp_path):
                     dest=proof/'r26-blender-board-take.mp4';dest.write_bytes(movie.body())
                     meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dest)]))
                     assert len(meta['streams'])==1 and int(meta['streams'][0]['nb_frames'])==24
-                    page.wait_for_function("document.querySelector('#seqBlenderVideo').readyState>=2")
+                    page.wait_for_function("(()=>{const v=document.querySelector('#seqBlenderVideo');return v.readyState>=2&&Number.isFinite(v.duration)&&v.duration>.75})()")
                     page.locator('#seqBlenderVideo').evaluate("v=>{v.pause();v.currentTime=.4}")
                     page.wait_for_function("(()=>{const v=document.querySelector('#seqBlenderVideo');return !v.seeking&&v.readyState>=2&&Math.abs(v.currentTime-.4)<.05})()")
+                    # Native Chromium controls can paint a spinner on headless capture.
+                    # Wait for a presented decoded frame before capturing.
+                    page.locator('#seqBlenderVideo').evaluate("v=>new Promise(resolve=>{if(v.requestVideoFrameCallback){let done=false;const finish=()=>{if(!done){done=true;resolve(true)}};v.requestVideoFrameCallback(finish);setTimeout(finish,500)}else resolve(true)})")
                     assert take['quality'] is not None,take
+                    geometry=page.locator('#seqBlenderVideo').evaluate('v=>({aspect:v.clientWidth/v.clientHeight,duration:v.duration})')
+                    assert abs(geometry['aspect']-16/9)<.07 and .75<geometry['duration']<.85,geometry
                     page.locator('#seqBlenderPanel').screenshot(path=str(proof/'r26-blender-provider-wide.png'))
                     page.set_viewport_size({'width':860,'height':720})
+                    geometry=page.locator('#seqBlenderVideo').evaluate('v=>v.clientWidth/v.clientHeight')
+                    assert abs(geometry-16/9)<.07
                     page.locator('#seqBlenderPanel').screenshot(path=str(proof/'r26-blender-provider-compact.png'))
                     # HTTP contract fixture, not a neural generation runtime. Exercise
                     # the actual production API, registry, reference decode and editor.

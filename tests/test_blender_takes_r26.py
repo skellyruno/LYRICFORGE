@@ -14,6 +14,8 @@ def test_catalog_and_registry(tmp_path,monkeypatch):
     settings={'template':'stage','template_sha256':b.digest(root/'stage.blend'),'framing':'wide','frames':24,'width':640,'height':360,'seed':1}
     ident=b.publish(tmp_path,p,settings,1,['lead']);a=b.assets(tmp_path)[ident]
     assert a['duration']==.8 and a['blender_take']['references']==['lead'] and a['has_audio'] is False
+    assert b.asset(tmp_path,ident)==a
+    assert b.asset(tmp_path,'../outside') is None
     a['path'].write_bytes(b'changed')
     with pytest.raises(ValueError,match='changed'):b.assets(tmp_path)
 
@@ -65,6 +67,8 @@ def test_authored_cinematic_stage_r53(tmp_path,monkeypatch):
     other=b.render('liminal-stage','wide',24,'preview',53,alternate,variant=2)
     assert settings['template_sha256']==other['template_sha256']
     assert assess(main,0,24) is not None and assess(alternate,0,24) is not None
+    from studio_mp4_layout import faststart
+    assert faststart(main) and faststart(alternate)
     def picture(path,at):
         return np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-ss',str(at),'-i',str(path),'-frames:v','1','-vf','scale=96:54','-pix_fmt','rgb24','-f','rawvideo','-threads','1','-']),np.uint8).astype(np.float32)
     assert np.mean(np.abs(picture(main,0)-picture(main,.6)))>1.
@@ -76,3 +80,24 @@ def test_authored_cinematic_stage_r53(tmp_path,monkeypatch):
         proof=Path(os.environ['SCENE_PROOF_DIR']);proof.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(main,proof/'r53-authored-cycles-stage.mp4')
         shutil.copyfile(alternate,proof/'r53-authored-stage-angle.mp4')
+
+
+@pytest.mark.skipif(os.environ.get('SKELL_REQUIRE_BLENDER_GPU')!='1',reason='Explicit configured physical Blender GPU required')
+def test_physical_blender_gpu_r54(tmp_path,monkeypatch):
+    from studio_cycles_device import device_policy
+    from studio_generated_quality import assess
+    device=device_policy('1080p',os.environ.get('SKELL_BLENDER_DEVICE','CPU'))
+    assert device!='CPU','Explicit GPU backend required'
+    exe=Path(os.environ['SKELL_TEST_BLENDER']);root=tmp_path/'templates';root.mkdir()
+    template=root/'stage.blend';script=Path(__file__).with_name('blender_stage_fixture_r53.py')
+    subprocess.run([str(exe),'--background','--factory-startup','-t','2','--python-exit-code','1','--python',str(script),'--',str(template)],check=True,timeout=90,stdout=subprocess.DEVNULL)
+    monkeypatch.setenv('SKELL_BLENDER',str(exe));monkeypatch.setenv('SKELL_BLENDER_TEMPLATES',str(root))
+    target=tmp_path/'gpu.mp4'
+    result=b.render('stage','wide',24,'1080p',54,target)
+    assert result['engine']=='cycles-gpu' and result['cycles_device']==device and result['device_names']
+    b.check(target,24,1920,1080);assert assess(target,0,24) is not None
+    if os.environ.get('SCENE_PROOF_DIR'):
+        import json,shutil
+        proof=Path(os.environ['SCENE_PROOF_DIR']);proof.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(target,proof/'r54-physical-blender-gpu.mp4')
+        (proof/'r54-physical-blender-gpu.json').write_text(json.dumps(result,indent=2),encoding='utf-8')

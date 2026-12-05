@@ -166,11 +166,14 @@ class CinematicTrackRequest(BaseModel):
 def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_media,register_job,executor,jobs,job_lock,fail_job,check_cancel,sanitize_settings,recognize_audio=None):
     router=APIRouter(prefix='/api/projects/{pid}/sequence')
     inspect_media=cached_probe(probe_media)
-    def context(pid):
+    def project_context(pid):
         data=read_project(pid);root=project_dir(pid)
         if data.get('kind')!='clip_source' or data.get('status')!='ready':raise HTTPException(409,'Finish recording analysis first')
         source=root/data['source_file']
         if source.resolve().parent!=root.resolve():raise ValueError('Invalid source path')
+        return root,data,source
+    def context(pid):
+        root,data,source=project_context(pid)
         def asset(path,keys=(),music=False):
             path=Path(path)
             if not path.is_file() or path.is_symlink():raise ValueError('Missing media')
@@ -541,7 +544,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     @router.get('/emblem-media/{asset_id}')
     def emblem_media(pid:str,asset_id:str):
         def f():
-            root,_,_,_=context(pid);asset=blender.assets(root,provider='emblem').get(asset_id)
+            root,_,_=project_context(pid);asset=blender.asset(root,asset_id,provider='emblem')
             if asset is None:raise HTTPException(404,'Unknown emblem take')
             return FileResponse(asset['path'],media_type='video/mp4')
         return respond(f)
@@ -575,7 +578,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     @router.get('/talkinghead-media/{asset_id}')
     def portrait_media(pid:str,asset_id:str):
         def f():
-            root,_,_,_=context(pid);asset=blender.assets(root,provider='talkinghead').get(asset_id)
+            root,_,_=project_context(pid);asset=blender.asset(root,asset_id,provider='talkinghead')
             if asset is None:raise HTTPException(404,'Unknown portrait take')
             return FileResponse(asset['path'],media_type='video/mp4')
         return respond(f)
@@ -583,8 +586,8 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     @router.get('/comfy-media/{asset_id}')
     def comfy_media(pid:str,asset_id:str):
         def f():
-            root,_,_,_=context(pid)
-            asset=blender.assets(root,provider='comfy').get(asset_id)
+            root,_,_=project_context(pid)
+            asset=blender.asset(root,asset_id,provider='comfy')
             if asset is None:raise HTTPException(404,'Unknown generated take')
             return FileResponse(asset['path'],media_type='video/mp4')
         return respond(f)
@@ -624,7 +627,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                         check_cancel(job)
                         key=blender.publish(root,video,settings,shot['id'],shot['references'])
                     attached,notice=attach_generated_take(pid,body,bs,key)
-                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'asset_id':key,'attached':attached,'notice':notice,'seconds':n/30,'video':f'/api/projects/{pid}/sequence/blender-media/{key}'})
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'asset_id':key,'attached':attached,'notice':notice+' · '+settings['engine'],'engine':settings['engine'],'seconds':n/30,'video':f'/api/projects/{pid}/sequence/blender-media/{key}'})
                 except Exception as exc:fail_job(job,exc,started)
             try:executor.submit(worker)
             except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start Blender take') from exc
@@ -634,8 +637,8 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     @router.get('/blender-media/{asset_id}')
     def blender_media(pid:str,asset_id:str):
         def f():
-            root,_,_,_=context(pid)
-            asset=blender.assets(root).get(asset_id)
+            root,_,_=project_context(pid)
+            asset=blender.asset(root,asset_id)
             if asset is None:raise HTTPException(404,'Unknown Blender take')
             return FileResponse(asset['path'],media_type='video/mp4')
         return respond(f)

@@ -268,7 +268,7 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 .production-board .board-generation{min-width:0;border:1px solid #34483a;border-radius:7px;padding:8px}
 .production-board .board-generation summary{font-size:13px;font-weight:600;cursor:pointer;color:#d8e8db}
 .production-board .board-generation button{margin-top:8px}
-.production-board .board-generation video{display:block;width:100%;max-width:min(100%,960px);max-height:min(50vh,480px);object-fit:contain;border-radius:6px;margin:8px auto 0;background:#101913}
+.production-board .board-generation video{display:block;width:100%;max-width:min(100%,960px);height:auto;max-height:none;object-fit:contain;border-radius:6px;margin:8px auto 0;background:#101913}
 .production-board .board-generation video[hidden]{display:none}
 #seqInterchangePanel .preset-bar{flex-wrap:wrap;gap:6px}
 #seqNleStatus:not(:empty){background:#101913;border:1px solid #34483a;border-radius:7px;padding:8px}
@@ -293,6 +293,8 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 #seqComfyPanel textarea{resize:vertical;min-height:64px;margin-top:4px}
 #seqComfyPanel #seqComfyRefs{overflow-wrap:anywhere}
 #seqComfyPanel video{max-width:480px}
+/* Preserve intrinsic aspect ratio for wide, square and portrait footage. */
+#seqPortraitPanel video{max-width:480px}
 
 /* A consistent review surface for every completed sequence, not just tracked shots. */
 #seqOutput:not(:empty){display:grid;gap:8px;margin-top:12px;padding:12px;border:1px solid var(--line,#35473a);border-radius:7px;background:#121b15;min-width:0}

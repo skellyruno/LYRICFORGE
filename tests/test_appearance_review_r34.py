@@ -47,3 +47,16 @@ def test_decoded_video_appearance_evidence(tmp_path):
     assert r['takes'][0]['references'][0]['median']>.999
     assert r['takes'][1]['references'][0]['median']<r['takes'][0]['references'][0]['median']
     assert len(r['takes'][2]['temporal']['adjacent_cosine'])==2
+
+
+@pytest.mark.skipif(not os.environ.get('SKELLYMOTION_OBJECT_MODELS'),reason='optional pinned model not installed')
+def test_neural_gallery_keeps_multiple_authored_views():
+    import cv2 as cv
+    a=np.full((180,240,3),40,np.uint8);cv.circle(a,(80,80),40,(220,160,50),-1)
+    b=np.full_like(a,40);cv.rectangle(b,(140,30),(210,150),(80,190,100),-1)
+    refs=[({'id':'front','kind':'prop','name':'Authored front'},a),({'id':'side','kind':'prop','name':'Authored side'},b)]
+    r=review(refs,[(1,[a,b,a])])
+    assert r['status']=='sampled'
+    g=r['takes'][0]['gallery'][0]
+    assert g['sample_matches']==['front','side','front'] and g['minimum']>.999
+    assert r['sample_statistics']=={'requested':5,'encoded':2,'reused':3}
