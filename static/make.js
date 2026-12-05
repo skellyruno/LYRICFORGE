@@ -44,7 +44,7 @@ const TABS = [
       { name: 'emblem_opening', label: 'Intro', type: 'select', value: 'off', options: [...MV_MARK,['late_reveal','Delayed musical reveal']] },
       { name: 'emblem_accents', label: 'Musical punctuation', type: 'select', value: 'off', options: [['off','Off'],['overlay','Soft overlay'],['insert','Short signature insert']] },
       { name: 'emblem_ending', label: 'Outro', type: 'select', value: 'off', options: MV_MARK },
-      { name: 'emblem_ink', label: 'Artwork color', type: 'select', value: 'white', options: [['white','Monochrome white'],['original','Original Skelly green'],['alternate','Alternate green / white'],['green','Solid emerald'],['red','Solid crimson'],['gold','Solid gold'],['custom','Custom hex color']] },
+      { name: 'emblem_ink', label: 'Artwork color', type: 'select', value: 'white', options: [['white','Monochrome white'],['original','Original Skelly green'],['alternate','Alternate green / white'],['chrome_crimson','Metallic → white / crimson'],['green','Solid emerald'],['red','Solid crimson'],['gold','Solid gold'],['custom','Custom hex color']] },
       { name: 'emblem_hex', label: 'Custom color (#RRGGBB)', type: 'text', max: 7, value: '#67bd44', showIf: {emblem_ink:'custom'} },
       { name: 'emblem_assets', label: 'Custom emblems (up to 4 PNGs)', type: 'file', accept: 'image/png', multiple: true, wide: true, hint: 'Optional. Rotate artwork between signature events.' },
       { name: 'emblem_ending_seconds', label: 'Closing emblem duration', type: 'select', value: '1.2', options: [['1.2','1.2 seconds'],['2','2 seconds'],['3','3 seconds'],['5','5 seconds']] },

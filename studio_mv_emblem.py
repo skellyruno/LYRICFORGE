@@ -7,7 +7,7 @@ import math
 
 MODES={'off','card','dissolve','reveal'}
 OPENINGS=MODES|{'late_reveal'}
-INKS={'white','original','green','red','gold','alternate','custom'}
+INKS={'white','original','green','red','gold','alternate','custom','chrome_crimson'}
 SOLID_INKS={'white':(235,235,235),'green':(103,189,68),'red':(217,64,67),'gold':(214,177,94)}
 ACCENTS={'off','overlay','insert'}
 
@@ -51,7 +51,15 @@ def schedule(analysis,cuts,duration,fps,settings):
     events=sorted(events,key=lambda e:e['at'])
     if settings.get('ink')=='alternate':
         for i,event in enumerate(events):event['ink']='original' if i%2==0 else 'white'
+    if settings.get('ink')=='chrome_crimson':
+        for event in events:
+            event['ink']='chrome';event['finish_ink']='white' if event['role']=='opening' else 'red'
     return events
+
+def variants(ink):
+    if ink=='chrome_crimson':return ('chrome','white','red')
+    if ink=='alternate':return ('original','white')
+    return (ink,)
 
 def artwork(source,folder,width,height,settings=None):
     settings=settings or config()
@@ -59,18 +67,18 @@ def artwork(source,folder,width,height,settings=None):
         if not 1<=len(source)<=4:raise ValueError('Choose one to four emblems')
         result={}
         for i,mark in enumerate(source):
-            inks=('original','white') if settings['ink']=='alternate' else (settings['ink'],)
+            inks=variants(settings['ink'])
             for ink in inks:
                 images=_artwork(mark,folder,width,height,dict(settings,ink=ink),prefix=f'asset{i}-{ink}-')
-                result.update({f'{i}:'+ (f'{ink}:' if settings['ink']=='alternate' else '')+key:value for key,value in images.items()})
+                result.update({f'{i}:'+ (f'{ink}:' if len(inks)>1 else '')+key:value for key,value in images.items()})
         result['black']=next(value for key,value in result.items() if key.endswith(':black'))
         return result
-    if settings.get('ink')=='alternate':
+    if len(variants(settings['ink']))>1:
         result={}
-        for ink in ('original','white'):
+        for ink in variants(settings['ink']):
             images=_artwork(source,folder,width,height,dict(settings,ink=ink),prefix=f'{ink}-')
             result.update({f'{ink}:{key}':value for key,value in images.items()})
-        result['black']=result['original:black']
+        result['black']=result[variants(settings['ink'])[0]+':black']
         return result
     return _artwork(source,folder,width,height,settings)
 
@@ -84,7 +92,16 @@ def _artwork(source,folder,width,height,settings,prefix=''):
     mark=mark.crop(bbox)
     edge=max(16,round(min(width,height)*{'small':.18,'medium':.27,'large':.38}[settings.get('size','medium')]));mark.thumbnail((edge,edge),Image.Resampling.LANCZOS)
     ink=settings.get('ink','white')
-    if ink in SOLID_INKS or ink=='custom':
+    if ink=='chrome':
+        # Stylized metallic luminance bands on the original alpha silhouette.
+        from PIL import ImageDraw
+        alpha=mark.getchannel('A');mark=Image.new('RGBA',mark.size);draw=ImageDraw.Draw(mark)
+        for y in range(mark.height):
+            t=y/max(1,mark.height-1);level=round(105+78*(.5+.5*math.cos(t*math.tau*2.1))+.0)
+            level=min(235,level+round(44*math.exp(-((t-.31)/.09)**2)))
+            draw.line((0,y,mark.width-1,y),fill=(max(0,level-9),level,min(255,level+12),255))
+        mark.putalpha(alpha)
+    elif ink in SOLID_INKS or ink=='custom':
         rgb=tuple(bytes.fromhex(settings['hex_color'][1:])) if ink=='custom' else SOLID_INKS[ink]
         alpha=mark.getchannel('A');mark=Image.new('RGBA',mark.size,(*rgb,0));mark.putalpha(alpha)
     # Preserve the authored logo pixels; do not copy the reference emblem or
@@ -101,14 +118,24 @@ def graph(args,parts,video,events,images,fps,first_input):
     if not events:return video
     if len(events)>10:raise ValueError('Too many emblem events')
     index=first_input
-    event_ink=None;event_asset=None
+    event_ink=None;event_asset=None;finish_ink=None
     def overlay(video,key,at,n,fade_in=0,fade_out=0):
         nonlocal index
         label=f'em{index}';out=f'emv{index}'
         asset_key=f'{event_ink}:{key}' if event_ink and key!='black' else key
         if event_asset is not None and key!='black':asset_key=f'{event_asset}:{asset_key}'
         args.extend(['-loop','1','-framerate',str(fps),'-i',str(images[asset_key])])
-        chain=f'[{index}:v]format=rgba,trim=end_frame={n},setpts=PTS-STARTPTS'
+        if finish_ink and key!='black':
+            final_key=f'{finish_ink}:{key}'
+            if event_asset is not None:final_key=f'{event_asset}:{final_key}'
+            args.extend(['-loop','1','-framerate',str(fps),'-i',str(images[final_key])])
+            first=f'emfirst{index}';last=f'emlast{index}';mix=f'emmix{index}'
+            parts.append(f'[{index}:v]format=gbrap,trim=end_frame={n},setpts=PTS-STARTPTS[{first}]')
+            parts.append(f'[{index+1}:v]format=gbrap,trim=end_frame={n},setpts=PTS-STARTPTS[{last}]')
+            start=max(0,n//4);span=max(1,n//2)
+            parts.append(f"[{first}][{last}]blend=all_expr='A+(B-A)*min(1,max(0,(N-{start})/{span}))':shortest=1[{mix}]")
+            chain=f'[{mix}]format=rgba';index+=1
+        else:chain=f'[{index}:v]format=rgba,trim=end_frame={n},setpts=PTS-STARTPTS'
         if fade_in:chain+=f',fade=t=in:s=0:n={fade_in}:alpha=1'
         if fade_out:chain+=f',fade=t=out:s={n-fade_out}:n={fade_out}:alpha=1'
         parts.append(chain+f',setpts=PTS+{at}/{fps}/TB[{label}]')
@@ -116,7 +143,7 @@ def graph(args,parts,video,events,images,fps,first_input):
         index+=1
         return out
     for e in events:
-        event_ink=e.get('ink');event_asset=e.get('asset')
+        event_ink=e.get('ink');event_asset=e.get('asset');finish_ink=e.get('finish_ink')
         n,at,mode=e['frames'],e['at'],e['mode']
         fade=max(1,min(round(.18*fps),n//3))
         if mode=='reveal':
