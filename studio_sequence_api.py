@@ -23,6 +23,7 @@ import studio_export_bundle as export_bundle
 from studio_media_probe import cached_probe
 import studio_comfy_takes as comfy
 import studio_generation_campaign as generation
+import studio_portrait_performance as portrait
 SEQUENCE_FORMATS={**FORMATS,'2160p':(3840,2160)}
 
 class Mutation(BaseModel):
@@ -83,6 +84,17 @@ class ComfyTakeRequest(BaseModel):
     template:str=Field(pattern=r'^[a-z0-9][a-z0-9_-]{0,39}$')
     prompt:str=Field(min_length=1,max_length=600)
     seed:int=Field(default=0,ge=0,le=999999999,strict=True)
+
+class PortraitTakeRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    board_revision:int=Field(ge=0,strict=True)
+    shot:int=Field(ge=1,le=1000,strict=True)
+    reference:str=Field(pattern=r'^[a-z0-9_-]{1,40}$')
+    audio_layer:str=Field(min_length=1,max_length=40)
+    layout:str=Field(default='landscape',pattern=r'^(landscape|portrait|square)$')
+    emotion:str=Field(default='neutral',pattern=r'^(neutral|happy|sad|angry|fear|surprise|disgust|contempt)$')
+    head_motion:float=Field(default=1.,ge=0,le=2,strict=True)
+    gestures:bool=Field(default=False,strict=True)
 
 class GenerationCampaignRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
@@ -166,7 +178,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         for key,value in cinematic_assets.assets(root).items():
             if key in assets:raise ValueError('Cinematic scene asset ID collision')
             assets[key]=value
-        for provider in ('blender','comfy'):
+        for provider in ('blender','comfy','talkinghead'):
             for key,value in blender.assets(root,provider=provider).items():
                 if key in assets:raise ValueError('Generated take asset ID collision')
                 assets[key]=value
@@ -189,7 +201,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     @router.get('')
     def get(pid:str):
         def f():
-            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'blender_templates':blender.catalog(),'comfy_templates':comfy.catalog(),'vocal_review_available':recognize_audio is not None,'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
+            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'blender_templates':blender.catalog(),'comfy_templates':comfy.catalog(),'talkinghead_configured':portrait.configured_port() is not None,'vocal_review_available':recognize_audio is not None,'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
         return respond(f)
     @router.get('/comfy-preflight/{template}')
     def comfy_preflight(pid:str,template:str):
@@ -479,6 +491,40 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             try:executor.submit(worker)
             except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start local generation') from exc
             return {'job_id':job}
+        return respond(f)
+
+    @router.post('/talkinghead-take')
+    def portrait_take(pid:str,body:PortraitTakeRequest):
+        def f():
+            port=portrait.configured_port()
+            if port is None:raise ValueError('Configure the local Talking Head provider on the server')
+            root,data,a,store=context(pid);state=store.snapshot(body.revision)
+            bs=board.Store(root);saved=bs.snapshot(body.board_revision)
+            plan=portrait.plan(state,a,saved,body.shot,body.reference,body.audio_layer)
+            job=register_job(pid,'cinematic_scene',sanitize_settings(data.get('settings') or {}))
+            def worker():
+                started=time.monotonic()
+                try:
+                    def report(n):
+                        with job_lock:jobs[job].update(stage='portrait_performance',progress=min(94,n))
+                    with tempfile.TemporaryDirectory(prefix='.portrait-job-',dir=root) as tmp:
+                        video,settings=portrait.render(plan,tmp,port=port,layout=body.layout,emotion=body.emotion,head_motion=body.head_motion,gestures=body.gestures,cancel=lambda:check_cancel(job),progress=report)
+                        check_cancel(job);portrait.unchanged(plan)
+                        key=blender.publish(root,video,settings,body.shot,[body.reference],provider='talkinghead')
+                    attached,notice=attach_generated_take(pid,body,bs,key)
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'asset_id':key,'attached':attached,'notice':notice+' Check identity and lip sync before selection.','seconds':plan['frames']/30,'video':f'/api/projects/{pid}/sequence/talkinghead-media/{key}'})
+                except Exception as exc:fail_job(job,exc,started)
+            try:executor.submit(worker)
+            except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start portrait performance') from exc
+            return {'job_id':job}
+        return respond(f)
+
+    @router.get('/talkinghead-media/{asset_id}')
+    def portrait_media(pid:str,asset_id:str):
+        def f():
+            root,_,_,_=context(pid);asset=blender.assets(root,provider='talkinghead').get(asset_id)
+            if asset is None:raise HTTPException(404,'Unknown portrait take')
+            return FileResponse(asset['path'],media_type='video/mp4')
         return respond(f)
 
     @router.get('/comfy-media/{asset_id}')

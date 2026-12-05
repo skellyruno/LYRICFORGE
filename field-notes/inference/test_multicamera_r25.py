@@ -383,6 +383,47 @@ def test_multicamera_caption_workflow(tmp_path):
                             assert recovered['revision']==rev+2 and recovered['shots']==after_campaign['shots']
                             assert page.request.get(endpoint).json()['state']==timeline_before
                             (proof/'r37-recovery-plan.json').write_text(json.dumps(rp,indent=2),encoding='utf-8')
+                            # Exercise the real portrait editor/provider/registry with a
+                            # synthetic 25fps test-pattern response, not neural inference.
+                            spec=importlib.util.spec_from_file_location('portrait_fixture',Path('tests/test_talkinghead_r41.py').resolve())
+                            portrait_fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(portrait_fixture)
+                            raw=fixture_root/'portrait-25fps.mp4'
+                            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=s=256x256:r=25:d=0.8','-c:v','libx264','-threads','1',str(raw)],check=True)
+                            with portrait_fixture.server(raw.read_bytes()) as (portrait_port,portrait_log):
+                                prior=os.environ.get('SKELL_TALKINGHEAD_PORT')
+                                os.environ['SKELL_TALKINGHEAD_PORT']=str(portrait_port)
+                                try:
+                                    page.locator('#seqRefresh').click();expect(page.locator('#seqStatus')).to_contain_text('revision 3')
+                                    page.locator('#seqBoardLoad').click();expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision '+str(recovered['revision']))
+                                    page.locator('#seqBoardShotsTab').click()
+                                    page.locator('#seqBoardShot').select_option('1')
+                                    page.locator('#seqPortraitPanel').evaluate('(e)=>e.open=true')
+                                    page.locator('#seqPortraitReference').select_option('lead')
+                                    page.locator('#seqPortraitAudio').select_option('score')
+                                    page.locator('#seqPortraitEmotion').select_option('happy')
+                                    expect(page.locator('#seqPortraitGenerate')).to_be_enabled()
+                                    page.locator('#seqPortraitGenerate').click()
+                                    expect(page.locator('#seqPortraitStatus')).to_contain_text('Take registered',timeout=90000)
+                                    actual=page.request.get(endpoint+'/production-board').json()['board']
+                                    assert actual['revision']==recovered['revision']+1 and actual['shots'][0]['selected'] is None
+                                    take=actual['shots'][0]['takes'][-1]
+                                    assert take['asset'].startswith('talkinghead-') and take['length']==24
+                                    assert page.request.get(endpoint).json()['state']==timeline_before
+                                    assert portrait_log==['submit','download']
+                                    asset=next(a for a in page.request.get(endpoint).json()['assets'] if a['id']==take['asset'])
+                                    assert asset['talkinghead_take']['settings']['audio_layer']=='score'
+                                    assert asset['has_audio'] is False
+                                    media=page.request.get(endpoint+'/talkinghead-media/'+take['asset']);assert media.ok
+                                    (proof/'r42-portrait-contract-fixture.mp4').write_bytes(media.body())
+                                    page.wait_for_function("document.querySelector('#seqPortraitVideo').videoWidth>0")
+                                    for width,name in [(1280,'wide'),(860,'compact')]:
+                                        page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                                        panel=page.locator('#seqPortraitPanel')
+                                        assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+                                        panel.screenshot(path=str(proof/f'r42-portrait-{name}.png'))
+                                finally:
+                                    if prior is None:os.environ.pop('SKELL_TALKINGHEAD_PORT',None)
+                                    else:os.environ['SKELL_TALKINGHEAD_PORT']=prior
                         finally:
                             for k,value in env.items():
                                 if value is None:os.environ.pop(k,None)
