@@ -47,4 +47,4 @@ jobs:
         run: python -m pytest tests/test_quick_tools2.py -vv -k 'hold or cut' -o faulthandler_timeout=90 --durations=10
       - name: Test API, timing and actual MP4 export
         timeout-minutes: 35
-        run: python -m pytest tests -q -o faulthandler_timeout=120 --durations=15
+        run: python -m pytest tests -q -rs -o faulthandler_timeout=120 --durations=15

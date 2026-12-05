@@ -9,7 +9,8 @@ import studio_scene_worker as worker
 import studio_scene_kit as kit
 from test_scene_preview_r15 import scene
 
-BACKEND=os.environ['SCENE_BACKEND']
+BACKEND=os.environ.get('SCENE_BACKEND')
+pytestmark=pytest.mark.skipif(not BACKEND,reason='Native scene renderer exercised in dedicated cinematic CI')
 
 @pytest.fixture(autouse=True)
 def cleanup():

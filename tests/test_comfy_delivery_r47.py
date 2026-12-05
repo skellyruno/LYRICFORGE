@@ -15,10 +15,11 @@ def test_actual_clock_and_no_clobber(tmp_path):
     with pytest.raises(ValueError,match='timestamps'):verify_clock(good,29)
     bad=tmp_path/'bad.mp4';video(bad,24)
     with pytest.raises(ValueError,match='timestamps'):verify_clock(bad,30)
+    expected=good.read_bytes()
     out=tmp_path/'published.mp4';publish_new(good,out)
-    assert out.read_bytes()==good.read_bytes()
+    assert out.read_bytes()==expected
     with pytest.raises(ValueError,match='overwrite'):publish_new(bad,out)
-    assert out.read_bytes()==good.read_bytes()
+    assert out.read_bytes()==expected
 
 
 def test_cancel_reaps_process(tmp_path):

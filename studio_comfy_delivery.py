@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import time
 from studio_media_probe import canonical_pts
+from studio_atomic_publish import publish_staged
 
 
 def run_conform(args, cancel, *, timeout=120):
@@ -54,6 +55,6 @@ def publish_new(source, target):
     if source.is_symlink() or not source.is_file():
         raise ValueError('Generated take is not a regular file')
     try:
-        os.link(source, target)
+        publish_staged(source, target)
     except FileExistsError as exc:
         raise ValueError('Refusing to overwrite generated take') from exc

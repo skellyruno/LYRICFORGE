@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import tempfile
 import threading
+from studio_atomic_publish import publish_staged
 
 LOCK=threading.RLock()
 LIMIT=2_000_000
@@ -225,7 +226,7 @@ class Store:
         fd,tmp=tempfile.mkstemp(prefix='.production-',dir=self.path.parent)
         try:
             with os.fdopen(fd,'wb') as f:f.write(data);f.flush();os.fsync(f.fileno())
-            if exclusive:os.link(tmp,target)
+            if exclusive:publish_staged(tmp,target)
             else:os.replace(tmp,target)
         finally:Path(tmp).unlink(missing_ok=True)
     def archive(self,revision,*,guard=lambda:None):

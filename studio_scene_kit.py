@@ -5,6 +5,7 @@ from pathlib import Path
 import studio_cinematic_tracks as tracks
 import studio_stage_scene as stage
 import studio_sentinel as sentinel
+from studio_atomic_publish import publish_staged
 import json, math, os, struct, subprocess, tempfile, hashlib, time, re
 TEMPLATES={'chamber','lock','seal'}
 FIELDS={'camera':(0.,2.),'angle':(0.,1.),'motion':(0.,2.),'exposure':(.25,2.),'light':(.1,2.),'atmosphere':(0.,2.)}
@@ -112,7 +113,7 @@ def render(scene,out,*,backend,width=1280,height=720,timeout=600,cancel=None,pro
         if (int(j['nb_read_frames']),j['width'],j['height'],j['r_frame_rate'])!=(scene['frames'],width,height,f"{scene['fps']}/1"):raise RuntimeError('Scene frame clock mismatch')
         if j["avg_frame_rate"]!=f"{scene['fps']}/1" or abs(float(j["duration"])-scene["frames"]/scene["fps"])>.001:raise RuntimeError("Scene duration mismatch")
         if cancel:cancel()
-        os.link(video,out)
+        publish_staged(video,out)
     return {'id':scene_id(scene,width,height),'frames':scene['frames'],'width':width,'height':height,'fps':scene['fps']}
 if __name__=='__main__':
     import argparse

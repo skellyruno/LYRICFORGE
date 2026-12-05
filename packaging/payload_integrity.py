@@ -43,7 +43,7 @@ def compare(expected, installed):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('mode', choices=['baseline', 'installed'])
+    p.add_argument('mode', choices=['baseline', 'installed', 'current-baseline', 'current-installed'])
     p.add_argument('root', type=Path)
     p.add_argument('ledger', type=Path)
     a = p.parse_args()
@@ -54,6 +54,18 @@ def main():
         if (a.root/'Source-Revision.txt').read_text().strip() != SOURCE:
             raise ValueError('Wrong producer revision')
         a.ledger.write_text(json.dumps(rows, indent=2), encoding='utf-8')
+    elif a.mode == 'current-baseline':
+        revision = (a.root/'Source-Revision.txt').read_text().strip()
+        if not re.fullmatch(r'[a-f0-9]{40}', revision):
+            raise ValueError('Missing current payload producer revision')
+        a.ledger.write_text(json.dumps({'revision': revision, 'digest': digest(rows), 'files': rows}, indent=2), encoding='utf-8')
+    elif a.mode == 'current-installed':
+        before = json.loads(a.ledger.read_text(encoding='utf-8'))
+        if digest(before['files']) != before['digest']:
+            raise ValueError('Current baseline ledger changed')
+        if (a.root/'Source-Revision.txt').read_text().strip() != before['revision']:
+            raise ValueError('Installed producer revision differs')
+        compare(before['files'], rows)
     else:
         before = json.loads(a.ledger.read_text(encoding='utf-8'))
         if digest(before) != EXPECTED:

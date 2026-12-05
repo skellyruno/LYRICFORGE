@@ -446,12 +446,20 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             expect(page.locator('#seqBoardAccept')).to_be_enabled()
             page.locator('#seqBoardAccept').click()
             expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision 7')
-            page.locator('#seqBoardPanel').evaluate("(e)=>e.scrollIntoView({block:'center'})")
-            page.locator('#seqBoardPanel').screenshot(path=str(proof/'r24-production-board-wide.png'))
+            # The board is taller than the scrollable viewport. Capture real visible top and bottom,
+            # not an element screenshot that cuts through the fixed editor header.
+            page.locator('#seqBoardPanel > summary').evaluate("(e)=>e.scrollIntoView({block:'start',behavior:'instant'})")
+            page.screenshot(path=str(proof/'r24-production-board-wide.png'))
+            page.locator('#seqBoardAssemble').evaluate("(e)=>e.scrollIntoView({block:'center',behavior:'instant'})")
+            page.screenshot(path=str(proof/'r24-production-board-wide-actions.png'))
             assert page.locator('#seqBoardPanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
             page.set_viewport_size({'width':860,'height':720})
-            page.locator('#seqBoardPanel').evaluate("(e)=>e.scrollIntoView({block:'center'})")
-            page.locator('#seqBoardPanel').screenshot(path=str(proof/'r24-production-board-compact.png'))
+            # The board is taller than the scrollable viewport. Capture real visible top and bottom,
+            # not an element screenshot that cuts through the fixed editor header.
+            page.locator('#seqBoardPanel > summary').evaluate("(e)=>e.scrollIntoView({block:'start',behavior:'instant'})")
+            page.screenshot(path=str(proof/'r24-production-board-compact.png'))
+            page.locator('#seqBoardAssemble').evaluate("(e)=>e.scrollIntoView({block:'center',behavior:'instant'})")
+            page.screenshot(path=str(proof/'r24-production-board-compact-actions.png'))
             assert page.locator('#seqBoardPanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
             saved=page.request.get(url+'/api/projects/test/sequence/production-board').json()
             assert saved['board']['shots'][0]['references']==[saved['board']['references'][0]['id']]

@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 from contextlib import contextmanager
+from studio_atomic_publish import publish_staged
 
 EXTENSIONS=('.vtt','.ass','.json','.mp4')
 
@@ -39,7 +40,7 @@ def workspace(destination, *, cancel=lambda:None):
             for src,dst in files:
                 if dst.exists() or dst.is_symlink():raise ValueError('Export identity already exists')
                 cancel()
-                os.link(src,dst);published.append(dst)
+                publish_staged(src,dst);published.append(dst)
         except BaseException:
             for p in reversed(published):p.unlink(missing_ok=True)
             raise

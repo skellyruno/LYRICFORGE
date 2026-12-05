@@ -21,7 +21,9 @@ def scene(template='lock',frames=24):
 
 @pytest.fixture(scope='module')
 def backend():
-    return os.environ['SCENE_BACKEND']
+    backend=os.environ.get('SCENE_BACKEND')
+    if not backend:pytest.skip('Native scene renderer exercised in dedicated cinematic CI')
+    return backend
 
 
 @pytest.mark.parametrize('template',['chamber','lock','seal'])

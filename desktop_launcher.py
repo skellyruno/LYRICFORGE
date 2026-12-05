@@ -59,6 +59,9 @@ def configure() -> Path:
     tools = root / "tools"
     if tools.exists():
         os.environ["PATH"] = str(tools) + os.pathsep + os.environ.get("PATH", "")
+    if getattr(sys, "frozen", False):
+        from studio_scene_runtime import configure_bundled
+        configure_bundled(root, os.environ)
     home = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LyricForge"
     # Keep existing paths so older songs, corrected lyrics and the Whisper
     # model cache can be used with new builds without another download.
@@ -125,6 +128,16 @@ def self_test() -> int:
     import server
     assert server.STATIC.joinpath("index.html").is_file(), "Missing editor assets"
     check_subtitle_renderer()
+    if getattr(sys, "frozen", False):
+        from studio_scene_runtime import verify_payload
+        result = verify_payload(runtime_dir())
+        print("Bundled cinematic renderer:", result, flush=True)
+        import cv2
+        print("Bundled OpenCV:", cv2.__version__, flush=True)
+        probe = subprocess.run(["ffprobe", "-version"], capture_output=True, timeout=15,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if probe.returncode or not probe.stdout.startswith(b"ffprobe version"):
+            raise RuntimeError("Bundled ffprobe failed")
     print("SkellyMotion portable self-test passed")
     return 0
 

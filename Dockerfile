@@ -16,6 +16,7 @@ RUN pip install -r requirements.txt
 # Every studio_*.py module is imported by server.py; a glob means a new one can never be left out of the image.
 COPY server.py studio_*.py ./
 COPY static/ ./static/
+COPY cinematic_scenes/ ./cinematic_scenes/
 RUN useradd --uid 10001 --create-home appuser && mkdir -p /data /app && chown -R appuser:appuser /app
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh

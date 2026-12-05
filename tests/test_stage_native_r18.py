@@ -15,7 +15,8 @@ def scene(seconds=1.,fps=24):
       'objects':[{'name':'Bronze sphere','shape':'sphere','x':-1.05,'y':.82,'z':0,'size':.82,'rotation':0,'spin':0,'color':'#b58a50','metal':.88,'rough':.25},
       {'name':'Steel block','shape':'box','x':1.05,'y':.75,'z':0,'size':.75,'rotation':25,'spin':90,'color':'#748896','metal':.76,'rough':.32}]}}
 
-BACKEND=os.environ['SCENE_BACKEND']
+BACKEND=os.environ.get('SCENE_BACKEND')
+pytestmark=pytest.mark.skipif(not BACKEND,reason='Native scene renderer exercised in dedicated cinematic CI')
 def test_payload_and_bounds():
     s=scene();assert stage.supported(BACKEND) and kit.validate(s)==s
     assert len(stage.payload(s))==24*109*4
