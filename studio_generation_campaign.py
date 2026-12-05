@@ -37,7 +37,7 @@ def shot_eligible(shot,row,mode):
 def plan(board, revision, assets, review, templates, *, direction, seed=0, limit=4,
          budget=MAX_PIXELS, recipe_id='', creative_profile='standard',mode='fill'):
     if mode not in ('fill','challenge'):raise ValueError('Unknown campaign mode')
-    if creative_profile not in ('standard','rural_horror'):raise ValueError('Unknown creative campaign profile')
+    if creative_profile not in ('standard','rural_horror','analog_ritual'):raise ValueError('Unknown creative campaign profile')
     if not isinstance(direction,str) or not 1<=len(direction.strip())<=600:
         raise ValueError('Provide creative campaign direction')
     if type(seed) is not int or not 0<=seed<=999999999:
@@ -52,7 +52,8 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
     if recipe_id and not recipes:raise ValueError('Requested workflow unavailable')
     refs={r['id']:r for r in board['references']}
     from studio_horror_direction import directions
-    creative=directions(board) if creative_profile=='rural_horror' else {}
+    from studio_analog_direction import directions as analog_directions
+    creative=directions(board) if creative_profile=='rural_horror' else analog_directions(board) if creative_profile=='analog_ritual' else {}
     status={r['shot']:r for r in review['direction']['shots']}
     existing={}
     for key,asset in sorted(assets.items()):

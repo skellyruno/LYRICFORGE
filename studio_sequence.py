@@ -10,6 +10,7 @@ import studio_mv_live_participant as live
 import studio_mv_live_editorial as editorial
 import studio_cinematic_layers as cine
 import studio_cinematic_effects as effects
+import studio_analog_ritual as analog
 
 SCHEMA=1
 HISTORY=24
@@ -43,6 +44,7 @@ def used(state):
 
 def validate(state,assets,*,check_versions=True):
     base=state['base']; total=integer(base['frames'],1,tl.MAX_FRAMES)
+    if 'analog_ritual' in state:analog.validate(state['analog_ritual'],total)
     if base['fps']!=tl.FPS or len(base['pieces'])>tl.MAX_PIECES or sum(p['length'] for p in base['pieces'])!=total:raise ValueError('Invalid base clock')
     if len(state['layers'])>MAX_LAYERS or len(state['transitions'])>32:raise ValueError('Too many layers or transitions')
     def bounds(asset,start,n,kind):
@@ -114,9 +116,13 @@ def update_media(state,assets):
 
 def apply(state,action,assets):
     s=copy.deepcopy(state);s.pop('ripple_report',None);kind=action.get('op');total=s['base']['frames']
-    if kind=='batch':
+    if kind in ('ripple','base','assemble-picture','stem-assembly') and 'analog_ritual' in s:raise ValueError('Remove Analog Ritual treatment before changing the timeline clock; re-plan afterward')
+    if kind=='analog-ritual':
+        if action.get('treatment') is None:s.pop('analog_ritual',None)
+        else:s['analog_ritual']=analog.validate(action['treatment'],total)
+    elif kind=='batch':
         actions=action.get('actions')
-        if not isinstance(actions,list) or not 1<=len(actions)<=6 or any(not isinstance(x,dict) or x.get('op') not in ('ripple','put','transition') for x in actions):raise ValueError('Invalid sequence batch')
+        if not isinstance(actions,list) or not 1<=len(actions)<=6 or any(not isinstance(x,dict) or x.get('op') not in ('ripple','put','transition','analog-ritual') for x in actions):raise ValueError('Invalid sequence batch')
         reports=[]
         for item in actions:
             s=apply(s,item,assets);reports.extend(s.get('ripple_report',[]))

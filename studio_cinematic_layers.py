@@ -51,28 +51,30 @@ def title(value):
     if not isinstance(value,dict) or set(value)!={'text','x','y','size','color','style'}:raise ValueError('Invalid title fields')
     t=value['text']
     if not isinstance(t,str) or not t.strip() or len(t)>180 or len(t.split('\n'))>3 or any(ord(c)<32 and c!='\n' for c in t):raise ValueError('Title must contain 1–3 lines, up to 180 characters')
-    if not isinstance(value['color'],str) or value['color'] not in COLORS or value['style'] not in ('serif','sans'):raise ValueError('Invalid title style')
+    if not isinstance(value['color'],str) or value['color'] not in COLORS or value['style'] not in ('serif','sans','editorial'):raise ValueError('Invalid title style')
     return {'text':t,'x':number(value['x'],.08,.92),'y':number(value['y'],.08,.92),'size':number(value['size'],.015,.12),'color':value['color'],'style':value['style']}
 
 def title_plate(value,width,height,path):
     from PIL import Image,ImageDraw,ImageFont
-    v=title(value);size=max(10,round(height*v['size'])); names=('DejaVuSerif.ttf','times.ttf','georgia.ttf') if v['style']=='serif' else ('DejaVuSans.ttf','arial.ttf')
+    v=title(value);size=max(10,round(height*v['size'])); names=('DejaVuSerif.ttf','times.ttf','georgia.ttf') if v['style']!='sans' else ('DejaVuSans.ttf','arial.ttf')
     def font(size):
         for name in names:
             try:return ImageFont.truetype(name,size)
             except OSError:pass
         raise RuntimeError('Install a supported local title font')
+    display=v['text']
+    if v['style']=='editorial' and display.isascii():display='\n'.join('\u2009'.join(line) for line in display.split('\n'))
     im=Image.new('RGBA',(width,height),(0,0,0,0));d=ImageDraw.Draw(im);spacing=max(2,round(size*.24))
-    f=font(size);box=d.multiline_textbbox((0,0),v['text'],font=f,spacing=spacing,align='center',stroke_width=0)
+    f=font(size);box=d.multiline_textbbox((0,0),display,font=f,spacing=spacing,align='center',stroke_width=0)
     # Safe-zone sizing is deterministic and preserves aspect; never clip long titles.
     avail_w=width*.92;avail_h=height*.84
     ratio=min(1,avail_w/max(1,box[2]-box[0]),avail_h/max(1,box[3]-box[1]))
     if ratio<1:
-        size=max(8,int(size*ratio));f=font(size);spacing=max(2,round(size*.24));box=d.multiline_textbbox((0,0),v['text'],font=f,spacing=spacing,align='center')
+        size=max(8,int(size*ratio));f=font(size);spacing=max(2,round(size*.24));box=d.multiline_textbbox((0,0),display,font=f,spacing=spacing,align='center')
     bw,bh=box[2]-box[0],box[3]-box[1]
     while (bw>avail_w or bh>avail_h) and size>8:
-        size-=1;f=font(size);spacing=max(2,round(size*.24));box=d.multiline_textbbox((0,0),v['text'],font=f,spacing=spacing,align='center');bw,bh=box[2]-box[0],box[3]-box[1]
+        size-=1;f=font(size);spacing=max(2,round(size*.24));box=d.multiline_textbbox((0,0),display,font=f,spacing=spacing,align='center');bw,bh=box[2]-box[0],box[3]-box[1]
     if bw>avail_w or bh>avail_h:raise ValueError('Title too long for safe margins; shorten it or add line breaks')
     x=min(max(width*v['x']-bw/2,width*.04),width*.96-bw);y=min(max(height*v['y']-bh/2,height*.04),height*.96-bh)
-    d.multiline_text((x-box[0],y-box[1]),v['text'],font=f,fill=COLORS[v['color']],align='center',spacing=spacing)
+    d.multiline_text((x-box[0],y-box[1]),display,font=f,fill=COLORS[v['color']],align='center',spacing=spacing)
     im.save(path);return {'bounds':[round(x),round(y),bw,bh],'size_px':size}

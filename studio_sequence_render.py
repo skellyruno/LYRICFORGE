@@ -11,6 +11,7 @@ import studio_mv_live_participant as live
 import studio_mv_live_editorial as editorial
 import studio_cinematic_layers as cine
 import studio_cinematic_effects as effects
+import studio_analog_ritual as analog
 from studio_atomic_publish import publish_staged
 
 def run(args, cancel, timeout=1800, *, cwd=None):
@@ -34,7 +35,7 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
     def media(key):return str(Path(assets[key]['path']).resolve())
     with tempfile.TemporaryDirectory(prefix='sequence-',dir=target.parent) as tmp:
         tmp=Path(tmp);base=tmp/'base.mp4'
-        prepared=None if caption_ass else quality.picture_copy_source(state,assets,width,height)
+        prepared=None if caption_ass or 'analog_ritual' in state else quality.picture_copy_source(state,assets,width,height)
         copy_picture=prepared is not None
         if copy_picture:base=prepared;progress(65)
         else:tl.render(state['base'],assets,base,width=width,height=height,check_cancel=cancel,progress=lambda n,t:progress(round(65*n/t)))
@@ -110,6 +111,9 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
             filters.append(f'[{bed}][key]sidechaincompress=threshold=0.025:ratio=5:attack=20:release=250[ducked]');audio.append('ducked')
         mix=[voice]+audio
         filters.append(''.join(f'[{x}]' for x in mix)+f'amix=inputs={len(mix)}:normalize=0,alimiter=limit=0.95:level=0:latency=1,aresample=48000,apad,atrim=end_sample={samples},asetpts=N/SR/TB[aout]')
+        analog_report=None
+        if 'analog_ritual' in state:
+            extra,parts,video,analog_report=analog.graph(state,video,idx,width,height,tmp);args+=extra;filters.extend(parts)
         if caption_ass:
             if not isinstance(caption_ass,str) or len(caption_ass)>4_000_000:raise ValueError('Invalid internal caption payload')
             (tmp/'captions.ass').write_text(caption_ass,encoding='utf-8')
@@ -138,4 +142,4 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
             fallback=f'{selected} failed during sequence encoding; retried on CPU'
             out.unlink(missing_ok=True);selected='libx264';encode(selected)
         cancel();review=quality.verify(out,total,width,height);seq.validate(state,assets);publish_staged(out,target);progress(100)
-        return {"encoder":selected,"fallback":fallback,"gpu_scope":"No picture re-encode" if copy_picture else "Final H.264 encoding only","review":review,"tracking":tracking,"participants":participants,"editorial":editorial_layers}
+        return {"encoder":selected,"fallback":fallback,"gpu_scope":"No picture re-encode" if copy_picture else "Final H.264 encoding only","review":review,"tracking":tracking,"participants":participants,"editorial":editorial_layers,**({"analog_ritual":analog_report} if analog_report else {})}

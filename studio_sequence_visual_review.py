@@ -35,6 +35,8 @@ def compare(actual,expected):
 
 
 def review(path,state,assets,width,height,*,cancel=lambda:None):
+    if 'analog_ritual' in state:
+        return {'scope':'Analog Ritual intentionally alters the composite; raw source similarity is not valid. Use decoded export review.', 'layers':[], 'counts':{k:0 for k in ('consistent','mismatch','unexpected_black','weak_visual_evidence','unavailable')}, 'unreviewed_layers':1,'unreviewed_cinematic_layers':1,'unreviewed_participant_layers':0,'unreviewed_other_layers':0,'seconds':0.,'needs_review':True}
     started=time.monotonic();rows=[];planned,unsupported=plan(state)
     for x in planned:
         points=x['points']

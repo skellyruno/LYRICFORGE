@@ -88,6 +88,7 @@ def export(state,assets,*,width=1280,height=720,name='Skell Motion',inspect=prob
             if x['gain']!=1 or x.get('duck') or x.get('fade_in') or x.get('fade_out'):warnings.append(ident+': gain, ducking and fades require native render')
         else:warnings.append(ident+': '+kind+' not transferred; render in Skell Motion')
     if state['transitions']:warnings.append('Dip transitions are not transferred')
+    if 'analog_ritual' in state:warnings.append('Analog Ritual grade, matte and optical events require the native picture render')
     warnings.extend(['Original source files must be accessible or relinked on the editing workstation. Source video must be normalized 30fps; mixed-rate and variable-rate conform is not guaranteed.','Audio channel routing, limiter, picture scaling, color and caption finishing require conform review against a native reference export.'])
     ET.indent(root,space='  ')
     xml='<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'+ET.tostring(root,encoding='unicode')+'\n'

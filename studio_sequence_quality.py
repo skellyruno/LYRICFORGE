@@ -21,7 +21,7 @@ def streams(path):
 def picture_copy_source(state, assets, width, height):
     # Only a complete, already-normalized single video with its own audio.
     # Never bypass a cut, trim, overlay, transition, rotation or other picture edit.
-    if state['transitions'] or any(x['kind'] in ('visual','tracked','participant','editorial','title') for x in state['layers']) or len(state['base']['pieces'])!=1:return None
+    if 'analog_ritual' in state or state['transitions'] or any(x['kind'] in ('visual','tracked','participant','editorial','title') for x in state['layers']) or len(state['base']['pieces'])!=1:return None
     p=state['base']['pieces'][0];n=state['base']['frames']
     if p['start'] or p['audio_start'] or p['asset']!=p['audio'] or p['length']!=n:return None
     path=Path(assets[p['asset']]['path'])

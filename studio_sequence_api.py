@@ -112,7 +112,7 @@ class GenerationCampaignRequest(BaseModel):
     seed:int=Field(default=0,ge=0,le=999999999,strict=True)
     limit:int=Field(default=4,ge=1,le=6,strict=True)
     recipe_id:str=Field(default='',pattern=r'^(?:[a-z0-9][a-z0-9_-]{0,39})?$')
-    creative_profile:str=Field(default='standard',pattern=r'^(standard|rural_horror)$')
+    creative_profile:str=Field(default='standard',pattern=r'^(standard|rural_horror|analog_ritual)$')
     mode:str=Field(default='fill',pattern=r'^(fill|challenge)$')
     plan_id:str=Field(default='',pattern=r'^(?:[a-f0-9]{64})?$')
 
@@ -133,10 +133,19 @@ class StemPlanRequest(BaseModel):
     min_beats:int=Field(default=4,ge=1,le=16,strict=True)
     sync_versions:dict[str,str]=Field(default_factory=dict,max_length=7)
 
+class AnalogRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    strength:float=Field(default=.65,ge=.1,le=1)
+    seed:int=Field(default=13,ge=0,le=999999,strict=True)
+    matte:bool=True
+    outro:int|None=Field(default=None,ge=0,le=3600,strict=True)
+    music_layer:str=Field(default='',max_length=40)
+    emblem:str=Field(default='',max_length=40)
+
 class ProductionPlanRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
     music_layer:str=Field(min_length=1,max_length=40)
-    style:str=Field(default='narrative',pattern=r'^(performance|narrative|abstract)$')
+    style:str=Field(default='narrative',pattern=r'^(performance|narrative|abstract|analog_ritual)$')
     lyrics:list[dict]=Field(default_factory=list,max_length=1000)
     lrc:str=Field(default='',max_length=80000)
     finish:bool=False
@@ -715,6 +724,31 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             return {'image':'data:image/jpeg;base64,'+base64.b64encode(image).decode('ascii'),'at':body.at,'asset':asset,'source_frame':frame,'revision':body.revision}
         return respond(f)
 
+    @router.post('/analog-review')
+    def analog_review(pid:str,body:AnalogRequest):
+        def f():
+            from studio_analog_ritual import scan,propose,overlap
+            from studio_analog_direction import branding
+            from studio_cinematic_music import sequence_plan
+            _,_,a,store=context(pid);state=store.snapshot(body.revision)
+            visual=scan(state,a);beats=[]
+            if body.music_layer:
+                music=sequence_plan(state,a,body.music_layer,'analog_ritual')
+                beats=[music['timeline_start']+x for x in music['rhythm']['beats']]
+            report=propose(state,visual,strength=body.strength,seed=body.seed,matte=body.matte,beats=beats,outro=body.outro)
+            placements=branding(state,a,report,body.emblem)
+            if placements:
+                ranges=[(x['layer']['at'],x['layer']['at']+x['layer']['length']) for x in placements]
+                old=report['treatment']['events'];report['treatment']['events']=[e for e in old if not overlap(e['at'],e['at']+e['length'],ranges)]
+                if len(old)!=len(report['treatment']['events']):report['notice']+=' Selected emblem placement replaces overlapping optical accents.'
+            action={'op':'analog-ritual','treatment':report['treatment']}
+            if placements:action={'op':'batch','actions':placements+[action]}
+            candidate=seq.apply(state,action,a);store.snapshot(body.revision)
+            if body.matte and any(x['kind'] in ('title','tracked','participant','editorial') or x['id'].startswith('ritual-emblem-') for x in candidate['layers']):
+                report['notice']+=' Widescreen matte will be disabled to preserve existing foreground graphics.'
+            return {**report,'branding_placements':[x['layer'] for x in placements],'revision':body.revision,'action':action}
+        return respond(f)
+
     @router.post('/production-plan')
     def production_plan(pid:str,body:ProductionPlanRequest):
         def f():
@@ -889,6 +923,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     def render(pid:str,body:Request):
         def f():
             root,data,a,store=context(pid);s=store.snapshot(body.revision)
+            if body.format=='2160p' and 'analog_ritual' in s:raise ValueError('Use 1080p or smaller for Analog Ritual until UHD compositing is validated')
             if body.format=='2160p' and any(x['kind'] in ('tracked','participant','editorial') for x in s['layers']):raise ValueError('Use 1080p for tracking, participant and editorial layers until UHD validation is complete')
             words=tl.remap_words(data.get('original_words') or [],s['base']);caption_ass=None;caption_vtt=None
             w,h=SEQUENCE_FORMATS[body.format]

@@ -12,7 +12,8 @@ FPS=30
 MAX_SECONDS=600
 STYLES={'performance':(3.0,('medium','close','wide','detail')),
         'narrative':(4.0,('wide','medium','detail','close')),
-        'abstract':(2.0,('wide','detail','medium','close'))}
+        'abstract':(2.0,('wide','detail','medium','close')),
+        'analog_ritual':(4.8,('wide','medium','detail','close'))}
 
 
 def features(samples):
@@ -247,6 +248,8 @@ def cutaway_actions(result,state,assets,*,quality_scan=None,finish=False):
             valid=[(float(q),int(off)) for q,off in rows if math.isfinite(q) and .35<=q<=1 and type(off) is int and lo<=off<=hi-n]
             if valid:
                 q,off=max(valid,key=lambda row:(row[0],-row[1]));measured[k]=(q,off,n)
+    from studio_analog_direction import environment_match
+    analog_style=result.get('style')=='analog_ritual'
     for s in result['shots']:
         if len(actions)>=min(6,max(0,12-len(state['layers']))):break
         if s['review_lyric_split']:continue
@@ -256,7 +259,7 @@ def cutaway_actions(result,state,assets,*,quality_scan=None,finish=False):
         if quality_scan is not None:
             choices=[(k,measured[k][1],measured[k][1]+measured[k][2]) for k,lo,hi in choices if k in measured and measured[k][2]>=n]
         if not choices:continue
-        k,lo,hi=min(choices,key=lambda q:(-measured[q[0]][0] if quality_scan is not None else 0.,q[2]-q[1]-n,q[0]));used.add(k)
+        k,lo,hi=min(choices,key=lambda q:(-(measured[q[0]][0] if quality_scan is not None else 0.)-(.10 if analog_style and environment_match(assets[q[0]]) and s['framing'] in ('wide','detail') else 0.),q[2]-q[1]-n,q[0]));used.add(k)
         if quality_scan is not None:evidence.append({'asset':k,'quality':measured[k][0],'offset':lo,'length':n,'at':a})
         ident=next((f'production-{i}' for i in range(1,100) if f'production-{i}' not in ids),None)
         if ident is None:break

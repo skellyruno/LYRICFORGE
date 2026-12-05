@@ -68,7 +68,7 @@ def shot_by_id(board,ident):
 
 def save_plan(board,command,state,assets):
     track=soundtrack(state,assets,command['layer']);style=command['style']
-    if style not in ('narrative','performance','abstract'):raise ValueError('Invalid production style')
+    if style not in ('narrative','performance','abstract','analog_ritual'):raise ValueError('Invalid production style')
     rows=command['shots']
     if not isinstance(rows,list) or not 1<=len(rows)<=1000:raise ValueError('Invalid shot list')
     result=[];cursor=0

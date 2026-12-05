@@ -325,3 +325,10 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 #sequencePanel :is(#seqCamKeys,#seqFxKeys,#seqIntent){box-sizing:border-box;width:100%;min-width:0;border:1px solid #344237;border-radius:7px;background:#19221d;color:#e2eee4;padding:8px 10px;font:inherit;line-height:1.4;color-scheme:dark}
 #sequencePanel :is(#seqCamKeys,#seqFxKeys,#seqIntent)::placeholder{color:#9fb0a3}
 #sequencePanel :is(#seqCamKeys,#seqFxKeys,#seqIntent):focus-visible{outline:2px solid #9aef85;outline-offset:2px}
+
+/* Analog Ritual uses the existing production board palette and editable event rows. */
+.analog-ritual-panel .clip-fine{font-size:12px;line-height:1.45;margin:8px 0}
+.analog-ritual-panel .board-fields{gap:10px}
+.analog-ritual-panel .analog-event{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid #34483a;padding:5px 0}
+.analog-ritual-panel .analog-event label{display:flex;align-items:center;gap:6px;min-width:0}
+.analog-ritual-panel .analog-event select{width:auto;max-width:100%;font-size:12px}
