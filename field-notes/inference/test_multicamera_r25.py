@@ -424,6 +424,35 @@ def test_multicamera_caption_workflow(tmp_path):
                                 finally:
                                     if prior is None:os.environ.pop('SKELL_TALKINGHEAD_PORT',None)
                                     else:os.environ['SKELL_TALKINGHEAD_PORT']=prior
+                            # Optional real 3D runtime, never substitute a fake provider.
+                            import studio_emblem_takes as emblem
+                            if emblem.configured():
+                                page.locator('#seqRefresh').click();expect(page.locator('#seqStatus')).to_contain_text('revision 3')
+                                page.locator('#seqBoardLoad').click();expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision '+str(actual['revision']))
+                                page.locator('#seqBoardShotsTab').click()
+                                page.locator('#seqBoardShot').select_option('1')
+                                page.locator('#seqEmblemPanel').evaluate('(e)=>e.open=true')
+                                page.locator('#seqEmblemFormat').select_option('preview')
+                                page.locator('#seqEmblemMotion').select_option('push')
+                                page.locator('#seqEmblemFinish').select_option('transform')
+                                expect(page.locator('#seqEmblemGenerate')).to_be_enabled()
+                                page.locator('#seqEmblemGenerate').click()
+                                expect(page.locator('#seqEmblemStatus')).to_contain_text('Take registered',timeout=90000)
+                                updated=page.request.get(endpoint+'/production-board').json()['board']
+                                assert updated['revision']==actual['revision']+1 and updated['shots'][0]['selected'] is None
+                                take=updated['shots'][0]['takes'][-1]
+                                assert take['asset'].startswith('emblem-') and take['length']==24
+                                assert page.request.get(endpoint).json()['state']==timeline_before
+                                asset=next(a for a in page.request.get(endpoint).json()['assets'] if a['id']==take['asset'])
+                                assert asset['emblem_take']['settings']['motion']=='push' and asset['has_audio'] is False
+                                media=page.request.get(endpoint+'/emblem-media/'+take['asset']);assert media.ok
+                                (proof/'r45-emblem-take.mp4').write_bytes(media.body())
+                                page.wait_for_function("document.querySelector('#seqEmblemVideo').videoWidth>0")
+                                for width,name in [(1280,'wide'),(860,'compact')]:
+                                    page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                                    panel=page.locator('#seqEmblemPanel')
+                                    assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+                                    panel.screenshot(path=str(proof/f'r45-emblem-{name}.png'))
                         finally:
                             for k,value in env.items():
                                 if value is None:os.environ.pop(k,None)

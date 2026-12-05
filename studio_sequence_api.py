@@ -24,6 +24,7 @@ from studio_media_probe import cached_probe
 import studio_comfy_takes as comfy
 import studio_generation_campaign as generation
 import studio_portrait_performance as portrait
+import studio_emblem_takes as emblem
 SEQUENCE_FORMATS={**FORMATS,'2160p':(3840,2160)}
 
 class Mutation(BaseModel):
@@ -84,6 +85,14 @@ class ComfyTakeRequest(BaseModel):
     template:str=Field(pattern=r'^[a-z0-9][a-z0-9_-]{0,39}$')
     prompt:str=Field(min_length=1,max_length=600)
     seed:int=Field(default=0,ge=0,le=999999999,strict=True)
+
+class EmblemTakeRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    board_revision:int=Field(ge=0,strict=True)
+    shot:int=Field(ge=1,le=1000,strict=True)
+    format:str=Field(default='preview',pattern=r'^(preview|720p|1080p)$')
+    motion:str=Field(default='orbit',pattern=r'^(orbit|locked|push)$')
+    finish:str=Field(default='transform',pattern=r'^(steel|crimson|transform)$')
 
 class PortraitTakeRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
@@ -178,7 +187,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         for key,value in cinematic_assets.assets(root).items():
             if key in assets:raise ValueError('Cinematic scene asset ID collision')
             assets[key]=value
-        for provider in ('blender','comfy','talkinghead'):
+        for provider in ('blender','comfy','talkinghead','emblem'):
             for key,value in blender.assets(root,provider=provider).items():
                 if key in assets:raise ValueError('Generated take asset ID collision')
                 assets[key]=value
@@ -201,7 +210,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
     @router.get('')
     def get(pid:str):
         def f():
-            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'blender_templates':blender.catalog(),'comfy_templates':comfy.catalog(),'talkinghead_configured':portrait.configured_port() is not None,'vocal_review_available':recognize_audio is not None,'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
+            _,_,a,store=context(pid);return {**store.get(),'scene_renderer_available':bool(scene_kit.configured_backend()),'stage_renderer_available':stage_scene.supported(scene_kit.configured_backend()),'blender_templates':blender.catalog(),'comfy_templates':comfy.catalog(),'talkinghead_configured':portrait.configured_port() is not None,'emblem_configured':emblem.configured() is not None,'vocal_review_available':recognize_audio is not None,'assets':[{**{k:v for k,v in x.items() if k!='path'},'id':k} for k,x in a.items()]}
         return respond(f)
     @router.get('/comfy-preflight/{template}')
     def comfy_preflight(pid:str,template:str):
@@ -491,6 +500,43 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             try:executor.submit(worker)
             except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start local generation') from exc
             return {'job_id':job}
+        return respond(f)
+
+    @router.post('/emblem-take')
+    def emblem_take(pid:str,body:EmblemTakeRequest):
+        def f():
+            if emblem.configured() is None:raise ValueError('Configure the optional 3D emblem Python runtime')
+            root,data,a,store=context(pid);state=store.snapshot(body.revision)
+            bs=board.Store(root);saved=bs.snapshot(body.board_revision)
+            issues=board.review(saved,state,a)['issues']
+            if issues:raise ValueError('; '.join(issues))
+            shot=board.shot_by_id(saved,body.shot);n=shot['end']-shot['start']
+            if not 24<=n<=180 or len(shot['takes'])>=8:raise ValueError('Choose a 0.8–6 second shot with a free take slot')
+            job=register_job(pid,'cinematic_scene',sanitize_settings(data.get('settings') or {}))
+            def worker():
+                started=time.monotonic()
+                try:
+                    def report(n):
+                        with job_lock:jobs[job].update(stage='emblem_stage',progress=min(94,n))
+                    with tempfile.TemporaryDirectory(prefix='.emblem-job-',dir=root) as tmp:
+                        video=Path(tmp)/'take.mp4'
+                        settings=emblem.render(shot['framing'],n,body.format,body.motion,body.finish,video,cancel=lambda:check_cancel(job),progress=report)
+                        check_cancel(job)
+                        key=blender.publish(root,video,settings,body.shot,[],provider='emblem')
+                    attached,notice=attach_generated_take(pid,body,bs,key)
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'asset_id':key,'attached':attached,'notice':notice,'seconds':n/30,'video':f'/api/projects/{pid}/sequence/emblem-media/{key}'})
+                except Exception as exc:fail_job(job,exc,started)
+            try:executor.submit(worker)
+            except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start emblem take') from exc
+            return {'job_id':job}
+        return respond(f)
+
+    @router.get('/emblem-media/{asset_id}')
+    def emblem_media(pid:str,asset_id:str):
+        def f():
+            root,_,_,_=context(pid);asset=blender.assets(root,provider='emblem').get(asset_id)
+            if asset is None:raise HTTPException(404,'Unknown emblem take')
+            return FileResponse(asset['path'],media_type='video/mp4')
         return respond(f)
 
     @router.post('/talkinghead-take')

@@ -8,6 +8,8 @@ on:
       - 'studio_emblem_mesh.py'
       - 'render_emblem_stage.py'
       - 'tests/test_emblem_mesh_r44.py'
+      - 'studio_emblem_takes.py'
+      - 'tests/test_emblem_takes_r45.py'
       - '.github/workflows/creative-film-campaign.yml'
   workflow_dispatch:
 permissions:
@@ -65,7 +67,7 @@ jobs:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri ffmpeg fonts-dejavu-core blender python3-numpy xvfb xauth
       - run: python -m pip install numpy scikit-image vtk==9.6.2 trimesh Pillow opencv-python-headless psutil pytest
-      - run: python -m pytest -q tools/sentinel_rig/test_rig.py tools/sentinel_rig/test_rig_motion.py tests/test_emblem_mesh_r44.py
+      - run: python -m pytest -q tools/sentinel_rig/test_rig.py tools/sentinel_rig/test_rig_motion.py tests/test_emblem_mesh_r44.py tests/test_emblem_takes_r45.py
       - run: |
           for START in 0 90 180; do
             python tools/sentinel_rig/render_rig.py --out tools/sentinel_rig/final --start "$START" --frames 90

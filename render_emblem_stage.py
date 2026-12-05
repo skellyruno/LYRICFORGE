@@ -34,7 +34,9 @@ def concrete_texture():
 
 
 class Stage:
-    def __init__(self,vertices,faces,width,height):
+    def __init__(self,vertices,faces,width,height,*,duration=3.,motion='orbit',finish='transform',framing='medium'):
+        if not .8<=duration<=6 or motion not in ('orbit','locked','push') or finish not in ('steel','crimson','transform') or framing not in ('wide','medium','close','detail'):raise ValueError('Invalid stage direction')
+        self.duration,self.motion,self.finish,self.framing=duration,motion,finish,framing
         self.w,self.h=width,height;r=vtk.vtkRenderer();self.r=r;r.SetBackground(.012,.016,.024);r.AutomaticLightCreationOff()
         self.window=vtk.vtkEGLRenderWindow();self.window.SetOffScreenRendering(1);self.window.SetMultiSamples(0);self.window.SetSize(width,height);self.window.AddRenderer(r)
         pts=vtk.vtkPoints();pts.SetData(numpy_to_vtk(vertices,deep=True));cells=vtk.vtkCellArray();cells.SetData(numpy_to_vtkIdTypeArray(np.arange(0,3*len(faces)+1,3,dtype=np.int64),deep=True),numpy_to_vtkIdTypeArray(faces.astype(np.int64).ravel(),deep=True));poly=vtk.vtkPolyData();poly.SetPoints(pts);poly.SetPolys(cells)
@@ -67,9 +69,12 @@ class Stage:
         self.capture=vtk.vtkWindowToImageFilter();self.capture.SetInput(self.window);self.capture.SetInputBufferTypeToRGB();self.capture.ReadFrontBufferOff()
 
     def frame(self,t):
-        q=min(1.,max(0.,t/3.));q=q*q*(3-2*q);angle=math.radians(-29+54*q);radius=4.6-.65*q
-        cam=self.r.GetActiveCamera();cam.SetPosition(radius*math.sin(angle),1.65+.20*math.sin(math.pi*q),radius*math.cos(angle));cam.SetFocalPoint(0,1.55,-.3)
-        change=max(0.,min(1.,(q-.45)/.48));self.mark.GetProperty().SetColor(.56-.08*change,.59-.52*change,.63-.55*change);self.lights[-1].SetIntensity(.30+.70*change)
+        q=min(1.,max(0.,t/self.duration));q=q*q*(3-2*q)
+        base={'wide':5.8,'medium':4.6,'close':3.6,'detail':2.9}[self.framing]
+        angle=math.radians(-29+54*q if self.motion=='orbit' else -8)
+        radius=base-(.65*q if self.motion!='locked' else 0.)
+        cam=self.r.GetActiveCamera();cam.SetPosition(radius*math.sin(angle),1.65+(.20*math.sin(math.pi*q) if self.motion!='locked' else 0.),radius*math.cos(angle));cam.SetFocalPoint(0,1.55,-.3)
+        change=0. if self.finish=='steel' else 1. if self.finish=='crimson' else max(0.,min(1.,(q-.45)/.48));self.mark.GetProperty().SetColor(.56-.08*change,.59-.52*change,.63-.55*change);self.lights[-1].SetIntensity(.30+.70*change)
         self.window.Render();self.capture.Modified();self.capture.Update();image=self.capture.GetOutput();a=vtk_to_numpy(image.GetPointData().GetScalars()).reshape(self.h,self.w,3)[::-1].copy()
         if a.std()<3:raise RuntimeError('Blank 3D render')
         return a
@@ -78,9 +83,9 @@ class Stage:
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('artwork',type=Path);p.add_argument('out',type=Path);p.add_argument('--width',type=int,default=1280);p.add_argument('--height',type=int,default=720);p.add_argument('--frames',type=int,default=90);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('artwork',type=Path);p.add_argument('out',type=Path);p.add_argument('--width',type=int,default=1280);p.add_argument('--height',type=int,default=720);p.add_argument('--frames',type=int,default=90);p.add_argument('--motion',choices=('orbit','locked','push'),default='orbit');p.add_argument('--finish',choices=('steel','crimson','transform'),default='transform');p.add_argument('--framing',choices=('wide','medium','close','detail'),default='medium');a=p.parse_args()
     if (a.width,a.height) not in ((640,360),(1280,720),(1920,1080)) or not 24<=a.frames<=180:raise ValueError('Unsupported proof clock')
-    a.out.mkdir(parents=True,exist_ok=False);report=export_glb(a.artwork,a.out/'Emblem.glb');v,f=mesh(a.artwork);r=Stage(v,f,a.width,a.height);video=a.out/'Emblem-Stage.mp4';started=time.monotonic()
+    a.out.mkdir(parents=True,exist_ok=False);report=export_glb(a.artwork,a.out/'Emblem.glb');v,f=mesh(a.artwork);r=Stage(v,f,a.width,a.height,duration=a.frames/30,motion=a.motion,finish=a.finish,framing=a.framing);video=a.out/'Emblem-Stage.mp4';started=time.monotonic()
     proc=subprocess.Popen(['ffmpeg','-v','error','-nostdin','-f','rawvideo','-pix_fmt','rgb24','-s',f'{a.width}x{a.height}','-r','30','-i','-','-an','-c:v','libx264','-threads','2','-pix_fmt','yuv420p','-crf','17','-video_track_timescale','30000',str(video)],stdin=subprocess.PIPE)
     try:
         for i in range(a.frames):proc.stdin.write(r.frame(i/30).tobytes())
@@ -91,7 +96,7 @@ def main():
     finally:
         if proc.poll() is None:proc.kill();proc.wait()
         r.close()
-    report.update(frames=a.frames,width=a.width,height=a.height,seconds=round(time.monotonic()-started,3),renderer='VTK EGL',note='Authored 3D set; no live-action reconstruction, physical GPU benchmark or shadow-ray validation')
+    report.update(frames=a.frames,width=a.width,height=a.height,motion=a.motion,finish=a.finish,framing=a.framing,seconds=round(time.monotonic()-started,3),renderer='VTK EGL',note='Authored 3D set; no live-action reconstruction, physical GPU benchmark or shadow-ray validation')
     (a.out/'report.json').write_text(json.dumps(report,indent=2))
 
 

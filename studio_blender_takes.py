@@ -146,6 +146,7 @@ def provider_spec(provider):
     if provider=='blender':return ID,set(FORMATS.values())
     if provider=='comfy':return re.compile(r'comfy-[a-f0-9]{16}'),{(640,360),(1280,720),(360,640),(720,1280),(512,512)}
     if provider=='talkinghead':return re.compile(r'talkinghead-[a-f0-9]{16}'),{(1280,720),(720,1280),(720,720)}
+    if provider=='emblem':return re.compile(r'emblem-[a-f0-9]{16}'),{(640,360),(1280,720),(1920,1080)}
     raise ValueError('Unknown generated take provider')
 
 
