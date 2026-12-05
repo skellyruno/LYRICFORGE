@@ -432,11 +432,13 @@ assert.equal(byId.get('makeToolTitle').textContent, 'Music video', 'the chosen t
 
 named('song').files = [{ name: 'song.mp3' }]; named('clips').files = [{ name: 'a.mp4' }, { name: 'b.mp4' }];
 named('intensity').value = 'hype'; named('title').value = 'Night Drive';
+named('lyrics_lrc').value = '[00:01.20]into the *dark*';
 goButton().click(); await settle();
 const mvCall = calls.find((c) => c.path === '/api/music-video').body.d;
 assert.deepEqual(mvCall.filter(([k]) => k === 'clips').length, 2, 'every footage file is sent');
 assert.deepEqual(Object.fromEntries(mvCall.filter(([k]) => !['song', 'clips'].includes(k))),
-  { intensity: 'hype', aspect: 'landscape', resolution: '1080p', title: 'Night Drive', artist: '', watermark: 'true', endcard: 'false' });
+  { direction:'original', direction_secondary:'original', direction_blend:'0', intensity:'hype', camera:'auto', grade:'auto', accents:'auto', timing:'grid', performance_mode:'off', lowlight:'follow', source_clock:'montage', opening_direction:'auto', ending_direction:'auto', ending_hold:'0', audio_copy:'false', emblem_opening:'off', emblem_accents:'off', emblem_ending:'off', emblem_ink:'white', emblem_ending_seconds:'1.2', emblem_size:'medium', lyrics_lrc:'[00:01.20]into the *dark*', aspect:'landscape', resolution:'1080p', title:'Night Drive', artist:'', watermark:'true', endcard:'false' });
+assert.ok(!('lyrics_lrc' in (JSON.parse(context.localStorage.getItem('skellymotion.make.v1')).values.mv || {})), 'authored lyrics never enter remembered form settings');
 const mvResults = byId.get('makeResults');
 assert.match(mvResults.textContent, /120 BPM · 24 cuts from 2 clips · 30 s/);
 assert.ok(find(mvResults, (n) => n.tagName === 'VIDEO' && n.attrs.src.endsWith('music_video.mp4')).length === 1);
