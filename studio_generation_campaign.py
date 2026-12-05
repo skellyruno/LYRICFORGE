@@ -43,7 +43,8 @@ def recoverable(asset, task):
 
 
 def plan(board, revision, assets, review, templates, *, direction, seed=0, limit=4,
-         budget=MAX_PIXELS, recipe_id=''):
+         budget=MAX_PIXELS, recipe_id='', creative_profile='standard'):
+    if creative_profile not in ('standard','rural_horror'):raise ValueError('Unknown creative campaign profile')
     if not isinstance(direction,str) or not 1<=len(direction.strip())<=600:
         raise ValueError('Provide creative campaign direction')
     if type(seed) is not int or not 0<=seed<=999999999:
@@ -57,6 +58,8 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
     recipes=sorted((t for t in templates if not recipe_id or t['id']==recipe_id),key=lambda t:(t['width']*t['height']*t['fps'],t['id']))
     if recipe_id and not recipes:raise ValueError('Requested workflow unavailable')
     refs={r['id']:r for r in board['references']}
+    from studio_horror_direction import directions
+    creative=directions(board) if creative_profile=='rural_horror' else {}
     status={r['shot']:r for r in review['direction']['shots']}
     existing={}
     for key,asset in sorted(assets.items()):
@@ -71,6 +74,9 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
         if shot['selected'] is not None or not status[ident]['can_generate']:
             skip(status[ident].get('reason') or 'Preserve selected, suggested, protected or ineligible shot');continue
         assigned=[refs[k] for k in shot['references']]
+        guidance=creative.get(ident)
+        if guidance and guidance['missing']:
+            skip('Assign reference kinds: '+', '.join(guidance['missing']));continue
         compatible=[t for t in recipes if t['references']==len(assigned)]
         if not compatible:
             skip('No workflow accepts all ordered references');continue
@@ -85,6 +91,7 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
         roles='; '.join(f'{i}: {r["kind"]} {r["name"]}' for i,r in enumerate(assigned,1))
         prompt='\n'.join(x for x in (direction.strip(),board['concept'],
             f'Shot {ident}; framing: {shot["framing"]}; motion: {shot["motion"]}.',
+            guidance['guidance'] if guidance else '',
             'Ordered visual references: '+roles if roles else '',
             'Preserve authored appearance and scene continuity.' if roles else '') if x)
         if len(prompt)>1800:
@@ -97,6 +104,7 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
               'references':[r['id'] for r in assigned],
               'reference_versions':[r['version'] for r in assigned],
               'prompt':prompt,'seed':int(key[:12],16)%1000000000,'campaign_key':key,'action':'generate'}
+        if guidance:task['creative_role']=guidance['role']
         if key in existing:
             registered={t['asset'] for t in shot['takes']}
             if any(k in registered for k in existing[key]):
@@ -113,5 +121,6 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
     result={'sequence_revision':revision,'board_revision':board['revision'],'jobs':jobs,
             'skipped':skipped,'frames':frames,'pixel_frames':pixels,'render_frames':render_frames,'recoveries':recoveries,
             'notice':'Review takes before selecting. Pixel-frames are a workload proxy, not a VRAM estimate.'}
+    if creative:result['creative_profile']=creative_profile
     result['plan_id']=digest(result)
     return result

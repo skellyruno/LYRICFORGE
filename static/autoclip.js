@@ -1264,12 +1264,12 @@ async function seqComfyPreflight(){
 on('seqComfyPreflight','click',seqComfyPreflight);
 on('seqComfyTemplate','change',()=>{seqComfyClear();seqBoardSync();});on('seqComfySeed','input',()=>seqBoardSync());on('seqComfyPrompt','input',()=>seqBoardSync());on('seqComfyGenerate','click',()=>seqGenerateTake('comfy'));
 let seqCampaignPlan=null;
-function seqCampaignConfig(){return {direction:$('seqCampaignDirection').value.trim(),seed:Number($('seqCampaignSeed').value),limit:Number($('seqCampaignLimit').value),recipe_id:$('seqCampaignRecipe').value};}
+function seqCampaignConfig(){return {direction:$('seqCampaignDirection').value.trim(),seed:Number($('seqCampaignSeed').value),limit:Number($('seqCampaignLimit').value),recipe_id:$('seqCampaignRecipe').value,creative_profile:$('seqCampaignProfile').value};}
 function seqCampaignIdentity(){return JSON.stringify([studio.id,seqEpoch,seqState?.revision,seqBoard?.data.board.revision,seqCampaignConfig()]);}
 function seqCampaignInvalidate(){seqCampaignPlan=null;$('seqCampaignJobs').replaceChildren();$('seqCampaignStatus').textContent='';$('seqCampaignRun').disabled=true;}
 function seqCampaignSync(current){
  seqStemOptions($('seqCampaignRecipe'),seqComfyTemplates.map(t=>[t.id,t.id+' · '+t.width+'×'+t.height+' · '+t.references+' refs']),'Auto · lowest compatible workload');
- $('seqCampaignRecipe').disabled=!current||!seqComfyTemplates.length;
+ $('seqCampaignRecipe').disabled=!current||!seqComfyTemplates.length;$('seqCampaignProfile').disabled=!current;
  const config=seqCampaignConfig();
  if(seqCampaignPlan&&seqCampaignPlan.identity!==seqCampaignIdentity())seqCampaignInvalidate();
  const valid=current&&!!seqBoard?.data.board.shots.length&&!seqBoard.data.review.issues.length&&seqComfyTemplates.length>0;
@@ -1286,7 +1286,7 @@ async function seqCampaignReview(){
  if(identity!==seqCampaignIdentity())return;
  seqCampaignPlan={identity,data};root.textContent=data.jobs.length+' queued · '+seqSecs(data.frames)+'s coverage · '+(data.recoveries||0)+' recoverable · '+seqSecs(data.render_frames??data.frames)+'s new render · '+data.skipped.length+' skipped/deferred. '+data.notice;
  const list=$('seqCampaignJobs');
- for(const job of data.jobs){const row=document.createElement('div');row.className='production-shot';row.textContent='Shot '+job.shot+' · '+(job.action==='recover'?'Reuse verified render '+job.asset:job.template+' · '+job.width+'×'+job.height+' · '+job.native_frames+' model frames')+' · '+job.references.length+' ordered refs · seed '+job.seed;list.append(row);}
+ for(const job of data.jobs){const row=document.createElement('div');row.className='production-shot';row.textContent='Shot '+job.shot+' · '+(job.action==='recover'?'Reuse verified render '+job.asset:job.template+' · '+job.width+'×'+job.height+' · '+job.native_frames+' model frames')+(job.creative_role?' · '+job.creative_role:'')+' · '+job.references.length+' ordered refs · seed '+job.seed;list.append(row);}
  for(const skipped of data.skipped.slice(0,12)){const row=document.createElement('div');row.className='clip-fine';row.textContent='Shot '+skipped.shot+': '+skipped.reason+(skipped.asset?' ('+skipped.asset+')':'');list.append(row);}
  }catch(e){if(id===studio.id&&epoch===seqEpoch)root.textContent=e.message||String(e);}
  finally{seqBusy=false;if(id===studio.id&&epoch===seqEpoch)seqDraw();}
@@ -1304,7 +1304,7 @@ async function seqCampaignRun(){
  if(id!==studio.id||epoch!==seqEpoch)return;
  seqCampaignInvalidate();await seqLoad();if(id!==studio.id)return;await seqBoardRequest();if(id!==studio.id)return;root.textContent=message;
 }
-for(const key of ['seqCampaignDirection','seqCampaignSeed','seqCampaignLimit','seqCampaignRecipe'])on(key,'input',()=>{seqCampaignInvalidate();seqBoardSync();});
+for(const key of ['seqCampaignDirection','seqCampaignSeed','seqCampaignLimit','seqCampaignRecipe','seqCampaignProfile'])on(key,'input',()=>{seqCampaignInvalidate();seqBoardSync();});
 on('seqCampaignReview','click',seqCampaignReview);on('seqCampaignRun','click',seqCampaignRun);
 let seqCompareKey='';
 function seqCompareClear(){seqCompareKey='';$('seqCompareImage').hidden=true;$('seqCompareImage').removeAttribute('src');$('seqCompareWarnings').replaceChildren();$('seqCompareStatus').textContent='';}

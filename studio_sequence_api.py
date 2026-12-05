@@ -112,6 +112,7 @@ class GenerationCampaignRequest(BaseModel):
     seed:int=Field(default=0,ge=0,le=999999999,strict=True)
     limit:int=Field(default=4,ge=1,le=6,strict=True)
     recipe_id:str=Field(default='',pattern=r'^(?:[a-z0-9][a-z0-9_-]{0,39})?$')
+    creative_profile:str=Field(default='standard',pattern=r'^(standard|rural_horror)$')
     plan_id:str=Field(default='',pattern=r'^(?:[a-f0-9]{64})?$')
 
 class ProductionBoardRequest(BaseModel):
@@ -393,7 +394,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             bs=board.Store(root);saved=bs.snapshot(body.board_revision)
             review=board.review(saved,state,a,direction=True)
             plan=generation.plan(saved,body.revision,a,review,comfy.catalog(versions=True),
-                                 direction=body.direction,seed=body.seed,limit=body.limit,recipe_id=body.recipe_id)
+                                 direction=body.direction,seed=body.seed,limit=body.limit,recipe_id=body.recipe_id,creative_profile=body.creative_profile)
             if not body.plan_id:return plan
             if body.plan_id!=plan['plan_id']:raise board.Conflict('Campaign changed; review again')
             if not plan['jobs']:raise ValueError('No eligible generation jobs')

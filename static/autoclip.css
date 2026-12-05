@@ -268,7 +268,8 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 .production-board .board-generation{min-width:0;border:1px solid #34483a;border-radius:7px;padding:8px}
 .production-board .board-generation summary{font-size:13px;font-weight:600;cursor:pointer;color:#d8e8db}
 .production-board .board-generation button{margin-top:8px}
-.production-board .board-generation video{display:block;width:100%;max-width:480px;max-height:260px;border-radius:6px;margin-top:8px;background:#101913}
+.production-board .board-generation video{display:block;width:100%;max-width:min(100%,960px);max-height:540px;object-fit:contain;border-radius:6px;margin:8px auto 0;background:#101913}
+.production-board .board-generation video[hidden]{display:none}
 #seqInterchangePanel .preset-bar{flex-wrap:wrap;gap:6px}
 #seqNleStatus:not(:empty){background:#101913;border:1px solid #34483a;border-radius:7px;padding:8px}
 #seqNleStatus .nle-warning{padding:5px 0;border-top:1px solid #2d4031;overflow-wrap:anywhere}
