@@ -25,7 +25,7 @@ def probe(path):
 
 def test_registered_preview_poster_and_playback(tmp_path):
     source=tmp_path/'source.mp4';score=tmp_path/'score.wav';movie=tmp_path/'preview.mp4'
-    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=black:s=320x180:r=30:d=3','-c:v','libx264','-threads','1',str(source)],check=True)
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=s=320x180:r=30:d=12','-c:v','libx264','-threads','1',str(source)],check=True)
     subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=f=440:r=48000:d=3',str(score)],check=True)
     prior=os.getenv('SKELL_TEST_PREVIEW_MEDIA')
     if prior:
@@ -67,6 +67,21 @@ def test_registered_preview_poster_and_playback(tmp_path):
             page.locator('#seqAnalogPanel > summary').click();page.locator('#seqAnalogReview').click()
             expect(page.locator('#seqAnalogStatus')).to_contain_text('proposed optical accents',timeout=60000)
             assert store.get()['revision']==1
+            row=page.locator('#seqAnalogEvents .analog-event').first
+            row.get_by_role('button',name='Preview').click()
+            image=page.locator('#seqAnalogPreviewImage');expect(image).to_be_visible(timeout=30000)
+            page.wait_for_function("document.querySelector('#seqAnalogPreviewImage').naturalWidth===960")
+            assert store.get()['revision']==1
+            assert image.evaluate('i=>i.clientWidth>=i.parentElement.clientWidth-22')
+            proof=Path(os.getenv('SCENE_PROOF_DIR','scene-proof'));proof.mkdir(parents=True,exist_ok=True)
+            page.locator('#seqAnalogPanel').screenshot(path=str(proof/'r58-optical-preview-wide.png'))
+            page.set_viewport_size({'width':860,'height':720})
+            assert image.evaluate('i=>i.clientWidth>=i.parentElement.clientWidth-22')
+            page.locator('#seqAnalogPanel').screenshot(path=str(proof/'r58-optical-preview-compact.png'))
+            method=row.get_by_role('combobox',name='Optical event type');options=method.locator('option').all()
+            other=next(o.get_attribute('value') for o in options if o.get_attribute('value')!=method.input_value())
+            method.select_option(other);expect(image).to_be_hidden()
+            row.get_by_role('button',name='Preview').click();expect(image).to_be_visible(timeout=30000)
             page.locator('#seqAnalogApply').click();expect(page.locator('#seqStatus')).to_contain_text('revision 2')
             assert 'analog_ritual' in store.snapshot(2)
             page.locator('#seqAnalogRemove').click();expect(page.locator('#seqStatus')).to_contain_text('revision 3')

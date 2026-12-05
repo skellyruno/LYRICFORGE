@@ -38,7 +38,8 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
         tmp=Path(tmp);base=tmp/'base.mov'
         prepared=None if caption_ass or 'analog_ritual' in state else quality.picture_copy_source(state,assets,width,height)
         copy_picture=prepared is not None
-        if copy_picture:base=prepared;progress(65)
+        reusable=prepared or quality.normalized_base_source(state,assets,width,height)
+        if reusable is not None:base=reusable;progress(65)
         else:tl.render(state['base'],assets,base,width=width,height=height,check_cancel=cancel,progress=lambda n,t:progress(round(65*n/t)),internal_pcm=True)
         args=['-i',str(base)]; filters=['[0:v]setpts=PTS-STARTPTS[v0]','[0:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=N/SR/TB,apad,atrim=end_sample='+str(samples)+'[voice]'];video='v0';idx=1;audio=[];music=[];tracking=[];participants=[];editorial_layers=[]
         # Live participants are composited before explicitly allowed foreground labels.
@@ -144,4 +145,4 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
             out.unlink(missing_ok=True);selected='libx264';encode(selected)
         cancel();delivery=tmp/'result.mp4';headroom=deliver_headroom(out,delivery,total,run,cancel)
         review=quality.verify(delivery,total,width,height);seq.validate(state,assets);publish_staged(delivery,target);progress(100)
-        return {"encoder":selected,"fallback":fallback,"gpu_scope":"No picture re-encode" if copy_picture else "Final H.264 encoding only","review":review,"headroom":headroom,"tracking":tracking,"participants":participants,"editorial":editorial_layers,**({"analog_ritual":analog_report} if analog_report else {})}
+        return {"encoder":selected,"fallback":fallback,"gpu_scope":"No picture re-encode" if copy_picture else "Final H.264 encoding only","review":review,"headroom":headroom,"base_reused":reusable is not None,"tracking":tracking,"participants":participants,"editorial":editorial_layers,**({"analog_ritual":analog_report} if analog_report else {})}

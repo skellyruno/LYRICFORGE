@@ -70,11 +70,14 @@ def analyze_samples(frames):
     symmetry=np.mean(np.abs(g-g[:,:,::-1]),axis=(1,2))/np.maximum(g.std(axis=(1,2)),.025)
     symmetric=(symmetry<.15)&(g.std(axis=(1,2))>.035)
     edges=np.flatnonzero(np.diff(np.r_[False,symmetric,False].astype(np.int8)))
-    motion=np.mean(np.abs(g[1:]-g[:-1]),axis=1)
+    from studio_analog_motion import residual_motion
+    motion,valid,compensated=residual_motion(g,cuts,flashes)
     # Horizontal motion center is a composition cue, never a person detector.
     anchors=[];motion_windows=[]
     for start in range(0,len(motion),10):
-        v=motion[start:start+10].mean(axis=0);v=np.maximum(v-np.median(v),0);mass=float(v.sum())
+        mask=valid[start:start+10]
+        if mask.sum()<5:continue
+        v=motion[start:start+10][mask].mean(axis=0);v=np.maximum(v-np.median(v),0);mass=float(v.sum())
         if mass>.10:
             block=g[start:start+10];dark=np.maximum(np.median(block,axis=(1,2))[:,None,None]-block,0)**2;dark=dark.mean(axis=(0,1))
             # Style-specific silhouette preference, not an inferred subject mask.
@@ -89,7 +92,7 @@ def analyze_samples(frames):
                 lo,hi=(float(np.searchsorted(cdf,q))/(len(v)-1) for q in (.08,.92))
                 motion_windows.append([start*3,round(lo,3),round(hi,3)])
     return {'anchors':anchors,'motion_windows':motion_windows,'cuts':cuts,'flashes':flashes,'mirrors':[[int(a*3),int(b*3)] for a,b in edges.reshape(-1,2) if b-a>=5],
-            'samples':len(x),'threshold':round(threshold,4)}
+            'samples':len(x),'camera_compensated_pairs':compensated,'threshold':round(threshold,4)}
 
 
 def scan(state,assets):
@@ -108,7 +111,7 @@ def scan(state,assets):
         for a,b in visible_ranges(x['at'],x['at']+x['length'],[interval(y) for y in visual[i+1:]]):
             segments.append((a,b,x['asset'],x['offset']+a-x['at']))
     if len(segments)>32:raise ValueError('Visual rhythm review supports 32 visible picture ranges')
-    out={'cuts':[],'flashes':[],'mirrors':[],'anchors':[],'motion_windows':[],'samples':0}
+    out={'cuts':[],'flashes':[],'mirrors':[],'anchors':[],'motion_windows':[],'samples':0,'camera_compensated_pairs':0}
     for cursor,end,key,offset in sorted(segments):
         path=Path(assets[key]['path']);version=stamp(path);n=end-cursor
         if cursor:out['cuts'].append(cursor)
@@ -118,7 +121,7 @@ def scan(state,assets):
         if stamp(path)!=version:raise ValueError('Picture changed during visual rhythm review')
         if len(raw)%(96*54*3) or abs(len(raw)//(96*54*3)-math.ceil(n/3))>1:raise ValueError('Unexpected visual sample coverage')
         if raw:
-            r=analyze_samples(np.frombuffer(raw,np.uint8).reshape(-1,54,96,3));out['samples']+=r['samples']
+            r=analyze_samples(np.frombuffer(raw,np.uint8).reshape(-1,54,96,3));out['samples']+=r['samples'];out['camera_compensated_pairs']+=r['camera_compensated_pairs']
             out['anchors'] += [[cursor+t,x] for t,x in r['anchors'] if t<n]
             out['motion_windows'] += [[cursor+t,lo,hi] for t,lo,hi in r['motion_windows'] if t<n]
             out['cuts'] += [cursor+x for x in r['cuts'] if x<n]
@@ -140,7 +143,11 @@ def propose(state,analysis,*,strength=.65,seed=13,matte=True,beats=(),outro=None
         if len(events)>=MAX_EVENTS or a<0 or a+n>end or busy+n>limit or overlap(a,a+n,safe+[(x['at'],x['at']+x['length']) for x in events]):return False
         events.append({'kind':kind,'at':a,'length':n});busy+=n;return True
     optical_count=0;optical_starts=[]
-    eligible=[(a,i) for i,a in enumerate(cuts[1:-1]) if 24<=a<=end-8 and not any(abs(a-f)<24 for f in flashes)]
+    # Already edited/flash-heavy passages need breathing room. This density
+    # guard uses the measured source, not a fixed beat grid.
+    def dense(a):
+        return sum(abs(a-v)<90 for v in cuts[1:-1])+2*sum(abs(a-v)<90 for v in flashes)>=5
+    eligible=[(a,i) for i,a in enumerate(cuts[1:-1]) if 24<=a<=end-8 and not dense(a) and not any(abs(a-f)<24 for f in flashes)]
     for a,i in spread(eligible,0,end):
         if optical_count>=8:break
         if any(abs(a-v)<240 for v in optical_starts):continue
@@ -151,7 +158,7 @@ def propose(state,analysis,*,strength=.65,seed=13,matte=True,beats=(),outro=None
     for a,b in spread([(a,min(b,end)) for a,b in spans if a<end],0,end):
         if b-a<48:continue
         start=max(45,a+12);n=min(75,b-start-8)
-        if n<24 or any(abs(start-v)<180 for v in composition_starts) or overlap(start,start+n,existing) or any(abs(start-x['at'])<45 for x in events):continue
+        if n<24 or dense(start+n//2) or any(abs(start-v)<180 for v in composition_starts) or overlap(start,start+n,existing) or any(abs(start-x['at'])<45 for x in events):continue
         kind=('mirror-left','echo','mirror-right')[(composition_count+seed)%3]
         center=crop_center(analysis.get('motion_windows',[]),start,start+n)
         if kind.startswith('mirror-') and center is None:kind='diptych'

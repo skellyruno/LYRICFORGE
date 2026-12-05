@@ -39,6 +39,36 @@ def picture_copy_source(state, assets, width, height):
     except (OSError,subprocess.SubprocessError,ValueError,KeyError,TypeError,IndexError,StopIteration):return None
 
 
+def normalized_base_source(state, assets, width, height):
+    """Reuse a full normalized A/V source for compositing, never for packet-copy.
+
+    B frames are allowed: every presentation timestamp is checked, and the
+    renderer still decodes, mixes audio and encodes the treated picture.
+    """
+    if len(state['base']['pieces'])!=1:return None
+    if any(x['kind'] in ('participant','editorial','tracked') for x in state['layers']):return None
+    p=state['base']['pieces'][0];n=state['base']['frames']
+    if p['start'] or p['audio_start'] or p['asset']!=p['audio'] or p['length']!=n:return None
+    from studio_media_probe import stamp
+    path=Path(assets[p['asset']]['path'])
+    try:
+        before=stamp(path);ss=probe(path,'-show_streams')['streams']
+        if len(ss)!=2 or {s['codec_type'] for s in ss}!={'video','audio'}:return None
+        v=next(s for s in ss if s['codec_type']=='video');a=next(s for s in ss if s['codec_type']=='audio')
+        if not (v['codec_name']=='h264' and (v['width'],v['height'])==(width,height) and v['pix_fmt']=='yuv420p' and v.get('sample_aspect_ratio')=='1:1' and v['avg_frame_rate']=='30/1' and int(v['nb_frames'])==n and int(v['start_pts'])==0):return None
+        if int(a['start_pts'])!=0 or any(float(x.get('rotation',0))!=0 for x in v.get('side_data_list',[])):return None
+        # Reject nonstandard sample clocks or audio longer than the normal
+        # padding/trimming tolerance. Final mix still conforms to 48 kHz.
+        from fractions import Fraction
+        video_duration=Fraction(v['time_base'])*int(v['duration_ts'])
+        audio_duration=Fraction(a['time_base'])*int(a['duration_ts'])
+        if abs(video_duration-Fraction(n,30))>Fraction(v['time_base']) or abs(audio_duration-video_duration)>Fraction(1,10):return None
+        packets=probe(path,'-select_streams','v:0','-show_packets','-show_entries','packet=pts')['packets']
+        if not canonical_pts(packets,v['time_base'],n) or stamp(path)!=before:return None
+        return path.resolve()
+    except (OSError,subprocess.SubprocessError,ValueError,KeyError,TypeError,IndexError,StopIteration,ZeroDivisionError):return None
+
+
 def verify(path, frames, width, height):
     ss=streams(path)
     if len(ss)!=2 or {s['codec_type'] for s in ss}!={'video','audio'}:raise RuntimeError('Export must contain one video and one audio stream')

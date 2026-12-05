@@ -56,7 +56,8 @@ def deliver(source, target, frames, run, cancel=lambda: None):
             if attempt==0:before=peak
             if peak is None and before is not None:raise RuntimeError('Peak correction produced unexpected silence')
             if peak is None or peak<=TARGET:
-                cancel();os.replace(candidate,target);break
+                from studio_atomic_publish import publish_staged
+                cancel();publish_staged(candidate,target);break
             # Correct from the same original mix, with a reconstruction margin.
             attenuation=round(attenuation+max(.35,peak-TARGET+.35),3)
             if attenuation>30:raise RuntimeError('Excessive export audio peak correction')

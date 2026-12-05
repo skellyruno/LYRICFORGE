@@ -332,3 +332,11 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 .analog-ritual-panel .analog-event{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid #34483a;padding:5px 0}
 .analog-ritual-panel .analog-event label{display:flex;align-items:center;gap:6px;min-width:0}
 .analog-ritual-panel .analog-event select{width:auto;max-width:100%;font-size:12px}
+
+.analog-ritual-panel .analog-event .ghost-btn{font-size:12px;padding:5px 9px;min-height:28px}
+.analog-ritual-panel .analog-preview{margin:10px 0;padding:8px;border:1px solid #34483a;border-radius:6px;background:#101913}
+.analog-ritual-panel .analog-preview[hidden],.analog-ritual-panel .analog-preview img[hidden]{display:none}
+.analog-ritual-panel .analog-preview img{display:block;width:100%;height:auto;max-width:100%;max-height:none;border-radius:4px}
+
+.analog-ritual-panel #seqAnalogEvents{max-height:240px;overflow-y:auto;overscroll-behavior:contain}
+.analog-ritual-panel .analog-event select[hidden]{display:none}

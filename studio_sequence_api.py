@@ -142,6 +142,11 @@ class AnalogRequest(BaseModel):
     music_layer:str=Field(default='',max_length=40)
     emblem:str=Field(default='',max_length=40)
 
+class AnalogPreviewRequest(BaseModel):
+    revision:int=Field(ge=0,strict=True)
+    treatment:dict
+    index:int=Field(ge=0,le=23,strict=True)
+
 class ProductionPlanRequest(BaseModel):
     revision:int=Field(ge=0,strict=True)
     music_layer:str=Field(min_length=1,max_length=40)
@@ -747,6 +752,15 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             if body.matte and any(x['kind'] in ('title','tracked','participant','editorial') or x['id'].startswith('ritual-emblem-') for x in candidate['layers']):
                 report['notice']+=' Widescreen matte will be disabled to preserve existing foreground graphics.'
             return {**report,'branding_placements':[x['layer'] for x in placements],'revision':body.revision,'action':action}
+        return respond(f)
+
+    @router.post('/analog-preview')
+    def analog_preview(pid:str,body:AnalogPreviewRequest):
+        def f():
+            from studio_analog_preview import compare
+            _,_,a,store=context(pid);state=store.snapshot(body.revision)
+            image,at=compare(state,a,body.treatment,body.index);store.snapshot(body.revision)
+            return {'image':'data:image/jpeg;base64,'+base64.b64encode(image).decode('ascii'),'at':at,'revision':body.revision,'scope':'Isolated source comparison; final compositing and grain may differ'}
         return respond(f)
 
     @router.post('/production-plan')
