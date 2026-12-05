@@ -113,6 +113,7 @@ class GenerationCampaignRequest(BaseModel):
     limit:int=Field(default=4,ge=1,le=6,strict=True)
     recipe_id:str=Field(default='',pattern=r'^(?:[a-z0-9][a-z0-9_-]{0,39})?$')
     creative_profile:str=Field(default='standard',pattern=r'^(standard|rural_horror)$')
+    mode:str=Field(default='fill',pattern=r'^(fill|challenge)$')
     plan_id:str=Field(default='',pattern=r'^(?:[a-f0-9]{64})?$')
 
 class ProductionBoardRequest(BaseModel):
@@ -397,7 +398,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             bs=board.Store(root);saved=bs.snapshot(body.board_revision)
             review=board.review(saved,state,a,direction=True)
             plan=generation.plan(saved,body.revision,a,review,comfy.catalog(versions=True),
-                                 direction=body.direction,seed=body.seed,limit=body.limit,recipe_id=body.recipe_id,creative_profile=body.creative_profile)
+                                 direction=body.direction,seed=body.seed,limit=body.limit,recipe_id=body.recipe_id,creative_profile=body.creative_profile,mode=body.mode)
             if not body.plan_id:return plan
             if body.plan_id!=plan['plan_id']:raise board.Conflict('Campaign changed; review again')
             if not plan['jobs']:raise ValueError('No eligible generation jobs')
@@ -416,7 +417,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                         if review_now['issues']:raise ValueError('; '.join(review_now['issues']))
                         shot=board.shot_by_id(current_board,task['shot'])
                         row=next(x for x in review_now['direction']['shots'] if x['shot']==task['shot'])
-                        if shot['selected'] is not None or not row['can_generate']:
+                        if not generation.shot_eligible(shot,row,body.mode) or (body.mode=='challenge' and row.get('take')!=task['baseline_take']):
                             raise board.Conflict('Shot no longer eligible; review again')
                         by_id={r['id']:r for r in current_board['references']}
                         if shot['references']!=task['references']:raise board.Conflict('Reference order changed')
@@ -541,12 +542,18 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             return {'job_id':job}
         return respond(f)
 
+    def take_response(asset,poster):
+        if poster:
+            from studio_take_poster import poster as decoded_poster
+            return Response(decoded_poster(asset['path'],round(asset['duration']*30)),media_type='image/jpeg',headers={'Cache-Control':'no-store'})
+        return FileResponse(asset['path'],media_type='video/mp4')
+
     @router.get('/emblem-media/{asset_id}')
-    def emblem_media(pid:str,asset_id:str):
+    def emblem_media(pid:str,asset_id:str,poster:bool=False):
         def f():
             root,_,_=project_context(pid);asset=blender.asset(root,asset_id,provider='emblem')
             if asset is None:raise HTTPException(404,'Unknown emblem take')
-            return FileResponse(asset['path'],media_type='video/mp4')
+            return take_response(asset,poster)
         return respond(f)
 
     @router.post('/talkinghead-take')
@@ -576,20 +583,20 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         return respond(f)
 
     @router.get('/talkinghead-media/{asset_id}')
-    def portrait_media(pid:str,asset_id:str):
+    def portrait_media(pid:str,asset_id:str,poster:bool=False):
         def f():
             root,_,_=project_context(pid);asset=blender.asset(root,asset_id,provider='talkinghead')
             if asset is None:raise HTTPException(404,'Unknown portrait take')
-            return FileResponse(asset['path'],media_type='video/mp4')
+            return take_response(asset,poster)
         return respond(f)
 
     @router.get('/comfy-media/{asset_id}')
-    def comfy_media(pid:str,asset_id:str):
+    def comfy_media(pid:str,asset_id:str,poster:bool=False):
         def f():
             root,_,_=project_context(pid)
             asset=blender.asset(root,asset_id,provider='comfy')
             if asset is None:raise HTTPException(404,'Unknown generated take')
-            return FileResponse(asset['path'],media_type='video/mp4')
+            return take_response(asset,poster)
         return respond(f)
 
     def attach_generated_take(pid,body,bs,key):
@@ -627,7 +634,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                         check_cancel(job)
                         key=blender.publish(root,video,settings,shot['id'],shot['references'])
                     attached,notice=attach_generated_take(pid,body,bs,key)
-                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'asset_id':key,'attached':attached,'notice':notice+' · '+settings['engine'],'engine':settings['engine'],'seconds':n/30,'video':f'/api/projects/{pid}/sequence/blender-media/{key}'})
+                    with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'asset_id':key,'attached':attached,'notice':notice+' · '+settings['engine']+(' · CPU denoiser unavailable in this Blender build' if settings.get('quality',{}).get('denoiser')=='unavailable' else ''),'engine':settings['engine'],'seconds':n/30,'video':f'/api/projects/{pid}/sequence/blender-media/{key}'})
                 except Exception as exc:fail_job(job,exc,started)
             try:executor.submit(worker)
             except Exception as exc:fail_job(job,exc,time.monotonic());raise HTTPException(503,'Could not start Blender take') from exc
@@ -635,12 +642,12 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
         return respond(f)
 
     @router.get('/blender-media/{asset_id}')
-    def blender_media(pid:str,asset_id:str):
+    def blender_media(pid:str,asset_id:str,poster:bool=False):
         def f():
             root,_,_=project_context(pid)
             asset=blender.asset(root,asset_id)
             if asset is None:raise HTTPException(404,'Unknown Blender take')
-            return FileResponse(asset['path'],media_type='video/mp4')
+            return take_response(asset,poster)
         return respond(f)
 
     @router.post('/vocal-review')

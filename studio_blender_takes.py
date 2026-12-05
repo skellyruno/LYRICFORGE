@@ -16,6 +16,7 @@ from functools import lru_cache
 from studio_media_probe import canonical_pts, stamp
 from studio_registered_media import read_take, find_take
 from studio_cycles_device import device_policy, DEVICE_SCRIPT
+from studio_cycles_quality import QUALITY_SCRIPT
 from studio_atomic_publish import publish_staged
 
 ID=re.compile(r'blender-[a-f0-9]{16}')
@@ -25,9 +26,9 @@ MAX_BYTES=200*1024*1024
 MAX_TAKES=24
 LOCK=threading.RLock()
 # Only fixed script and trusted template enter Blender. No client Python or drivers.
-SCRIPT='''import bpy,sys
+SCRIPT='''import bpy,sys,json
 from pathlib import Path
-'''+DEVICE_SCRIPT+'''
+'''+DEVICE_SCRIPT+QUALITY_SCRIPT+'''
 args=sys.argv[sys.argv.index('--')+1:]
 folder,framing,n,w,h,seed,variant,device=args
 scene=bpy.context.scene
@@ -50,18 +51,8 @@ else:
         names=configure_gpu(prefs,device)
         scene.cycles.device='GPU'
         (Path(folder).parent/'cycles-device.txt').write_text(device+'\\n'+'\\n'.join(names),encoding='utf-8')
-    # Preview remains Workbench. Production renders use bounded authored
-    # quality, adaptive sampling and explicit CPU denoising.
-    scene.cycles.samples=min(96,max(16,scene.cycles.samples))
-    scene.cycles.use_adaptive_sampling=True
-    scene.cycles.adaptive_threshold=.035
-    scene.cycles.adaptive_min_samples=8
-    scene.cycles.use_denoising=True
-    if hasattr(scene.cycles,'denoiser'):scene.cycles.denoiser='OPENIMAGEDENOISE'
-    if hasattr(scene.cycles,'denoising_use_gpu'):scene.cycles.denoising_use_gpu=False
-    if hasattr(scene.cycles,'denoising_input_passes'):scene.cycles.denoising_input_passes='RGB_ALBEDO_NORMAL'
-    for layer in scene.view_layers:
-        if hasattr(layer,'cycles') and hasattr(layer.cycles,'use_denoising'):layer.cycles.use_denoising=True
+    quality=configure_quality(scene)
+    (Path(folder).parent/'cycles-quality.json').write_text(json.dumps(quality),encoding='utf-8')
     # Reuse static acceleration structures across authored animation frames.
     scene.render.use_persistent_data=True
     scene.cycles.seed=int(seed)
@@ -152,7 +143,7 @@ def render(template,framing,n,fmt,seed,target,*,variant=1,cancel=lambda:None,pro
     if template not in templates or not exe:raise ValueError('Choose an installed trusted Blender template')
     if framing not in ('wide','medium','close','detail') or type(n) is not int or not 24<=n<=180 or fmt not in FORMATS or type(seed) is not int or not 0<=seed<=999999 or type(variant) is not int or not 1<=variant<=3:raise ValueError('Invalid Blender shot settings')
     src=templates[template];version=digest(src);w,h=FORMATS[fmt];target=Path(target).absolute()
-    device=device_policy(fmt,os.environ.get('SKELL_BLENDER_DEVICE','CPU'));device_names=[]
+    device=device_policy(fmt,os.environ.get('SKELL_BLENDER_DEVICE','CPU'));device_names=[];quality=None
     if target.exists() or target.is_symlink():raise FileExistsError('Refusing to overwrite a Blender take')
     with tempfile.TemporaryDirectory(prefix='blender-take-',dir=target.parent) as td:
         root=Path(td);script=root/'render.py';script.write_text(SCRIPT,encoding='utf-8');frames=root/'frames';frames.mkdir()
@@ -163,6 +154,10 @@ def render(template,framing,n,fmt,seed,target,*,variant=1,cancel=lambda:None,pro
             lines=proof.read_text(encoding='utf-8').splitlines() if proof.is_file() else []
             if not lines or lines[0]!=device or len(lines)<2 or not all(lines[1:]):raise RuntimeError('GPU device configuration proof missing')
             device_names=lines[1:]
+        if fmt!='preview':
+            quality=json.loads((root/'cycles-quality.json').read_text(encoding='utf-8'))
+            if quality.get('denoiser') not in ('oidn-cpu','unavailable') or not 16<=quality.get('samples',0)<=96:
+                raise ValueError('Missing or invalid Cycles quality report')
         images=sorted(frames.glob('frame-*.png'))
         if len(images)!=n or any(p.is_symlink() or p.stat().st_size==0 or not re.fullmatch(r'frame-\d{4}\.png',p.name) for p in images):raise ValueError('Blender did not render the complete shot')
         numbers=[int(p.stem.split('-')[-1]) for p in images]
@@ -174,7 +169,8 @@ def render(template,framing,n,fmt,seed,target,*,variant=1,cancel=lambda:None,pro
         run(['ffmpeg','-v','error','-nostdin','-y','-framerate','30','-start_number','0','-i',root/'image-%04d.png','-an','-c:v','libx264','-pix_fmt','yuv420p','-threads','2','-crf','18','-frames:v',n,'-video_track_timescale','30000','-movflags','+faststart',output],cancel,120)
         check(output,n,w,h);cancel();publish_staged(output,target);progress(100)
     return {'template':template,'template_sha256':version,'framing':framing,'frames':n,'width':w,'height':h,'seed':seed,'variant':variant,'engine':'workbench' if fmt=='preview' else 'cycles-cpu' if device=='CPU' else 'cycles-gpu',
-            **({'cycles_device':device,'device_names':device_names} if device!='CPU' else {})}
+            **({'cycles_device':device,'device_names':device_names} if device!='CPU' else {}),
+            **({'quality':quality} if quality is not None else {})}
 
 
 def provider_spec(provider):

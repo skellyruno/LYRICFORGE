@@ -1194,16 +1194,19 @@ on('seqNleXml','click',()=>{if(seqNleCurrent()&&!seqBusy)seqSaveBlob(seqNlePlan.
 on('seqNleReport','click',()=>{if(seqNleCurrent()&&!seqBusy)seqSaveBlob(JSON.stringify(seqNlePlan.data.report,null,2),'application/json','SkellMotion-Conform.json');});
 on('seqFormat','change',()=>{seqNleClear();seqNleSync();});
 let seqBlenderTemplates=[],seqComfyTemplates=[];
-function seqBlenderClear(){const v=$('seqBlenderVideo');v.pause();v.hidden=true;v.removeAttribute('src');v.load();$('seqBlenderStatus').textContent='';}
-function seqBlenderShow(url){const v=$('seqBlenderVideo');v.preload='auto';v.src=url;v.hidden=false;}
+function seqGeneratedClear(prefix){const v=$(prefix+'Video');v.pause();v.hidden=true;v.controls=false;delete v.dataset.preview;v.removeAttribute('src');v.removeAttribute('poster');v.load();$(prefix+'Play').hidden=true;}
+function seqGeneratedShow(prefix,url){seqGeneratedClear(prefix);const v=$(prefix+'Video');v.dataset.preview=url;v.preload='none';v.setAttribute('poster',url+'?poster=true');v.hidden=false;$(prefix+'Play').hidden=false;}
+for(const prefix of ['seqBlender','seqComfy','seqEmblem','seqPortrait'])on(prefix+'Play','click',()=>{const v=$(prefix+'Video'),url=v.dataset.preview;if(!url)return;v.preload='auto';v.controls=true;v.src=url;$(prefix+'Play').hidden=true;v.play().catch(()=>{if(v.dataset.preview===url)$(prefix+'Play').hidden=false;});});
+function seqBlenderClear(){seqGeneratedClear('seqBlender');$('seqBlenderStatus').textContent='';}
+function seqBlenderShow(url){seqGeneratedShow('seqBlender',url);}
 function seqBlenderSync(current,shot){
  const picker=$('seqBlenderTemplate');seqStemOptions(picker,seqBlenderTemplates.map(x=>[x,x]),'Choose installed scene');
  const ready=current&&shot&&shot.end-shot.start>=24&&shot.end-shot.start<=180&&shot.takes.length<8&&!seqBoard?.data.review.issues.length&&!!picker.value;
  picker.disabled=!current||!seqBlenderTemplates.length;$('seqBlenderFormat').disabled=!current||!seqBlenderTemplates.length;$('seqBlenderVariant').disabled=!current||!seqBlenderTemplates.length;$('seqBlenderGenerate').disabled=!ready;
  if(!seqBlenderTemplates.length)$('seqBlenderStatus').textContent='No trusted Blender scenes configured. Set SKELL_BLENDER and SKELL_BLENDER_TEMPLATES on the local server.';
 }
-function seqComfyClear(){const v=$('seqComfyVideo');v.pause();v.hidden=true;v.removeAttribute('src');v.load();$('seqComfyStatus').textContent='';}
-function seqComfyShow(url){const v=$('seqComfyVideo');v.preload='auto';v.src=url;v.hidden=false;}
+function seqComfyClear(){seqGeneratedClear('seqComfy');$('seqComfyStatus').textContent='';}
+function seqComfyShow(url){seqGeneratedShow('seqComfy',url);}
 function seqComfySync(current,shot){
  const picker=$('seqComfyTemplate'),count=shot?.references.length||0,options=seqComfyTemplates.filter(t=>t.references===count);
  seqStemOptions(picker,options.map(t=>[t.id,t.id+' · '+t.width+'×'+t.height+' · '+t.references+' refs']),'Choose compatible workflow');
@@ -1214,8 +1217,8 @@ function seqComfySync(current,shot){
  if(!seqComfyTemplates.length)$('seqComfyStatus').textContent='No local workflows configured. Set SKELL_COMFY_PORT and SKELL_COMFY_WORKFLOWS on the server.';
  else if(!options.length)$('seqComfyStatus').textContent='No installed workflow accepts all '+count+' assigned references.';
 }
-function seqEmblemClear(){const v=$('seqEmblemVideo');v.pause();v.hidden=true;v.removeAttribute('src');v.load();$('seqEmblemStatus').textContent='';}
-function seqEmblemShow(url){const v=$('seqEmblemVideo');v.preload='auto';v.src=url;v.hidden=false;}
+function seqEmblemClear(){seqGeneratedClear('seqEmblem');$('seqEmblemStatus').textContent='';}
+function seqEmblemShow(url){seqGeneratedShow('seqEmblem',url);}
 function seqEmblemSync(current,shot){
  const configured=!!seqState?.emblem_configured,n=shot?shot.end-shot.start:0,ready=current&&configured&&n>=24&&n<=180&&shot.takes.length<8&&!seqBoard.data.review.issues.length;
  for(const id of ['seqEmblemFormat','seqEmblemMotion','seqEmblemFinish'])$(id).disabled=!current||!configured;
@@ -1224,8 +1227,8 @@ function seqEmblemSync(current,shot){
  if(!configured)$('seqEmblemStatus').textContent='Set SKELL_EMBLEM_PYTHON to an installed optional rendering environment on the server.';
 }
 on('seqEmblemGenerate','click',()=>seqGenerateTake('emblem'));
-function seqPortraitClear(){const v=$('seqPortraitVideo');v.pause();v.hidden=true;v.removeAttribute('src');v.load();$('seqPortraitStatus').textContent='';}
-function seqPortraitShow(url){const v=$('seqPortraitVideo');v.preload='auto';v.src=url;v.hidden=false;}
+function seqPortraitClear(){seqGeneratedClear('seqPortrait');$('seqPortraitStatus').textContent='';}
+function seqPortraitShow(url){seqGeneratedShow('seqPortrait',url);}
 function seqPortraitSync(current,shot){
  const board=seqBoard?.data.board,track=board?.soundtrack,at=(track?.at||0)+(shot?.start||0),n=shot?shot.end-shot.start:0;
  const refs=(board?.references||[]).filter(r=>r.kind==='character'&&shot?.references.includes(r.id));
@@ -1271,12 +1274,12 @@ async function seqComfyPreflight(){
 on('seqComfyPreflight','click',seqComfyPreflight);
 on('seqComfyTemplate','change',()=>{seqComfyClear();seqBoardSync();});on('seqComfySeed','input',()=>seqBoardSync());on('seqComfyPrompt','input',()=>seqBoardSync());on('seqComfyGenerate','click',()=>seqGenerateTake('comfy'));
 let seqCampaignPlan=null;
-function seqCampaignConfig(){return {direction:$('seqCampaignDirection').value.trim(),seed:Number($('seqCampaignSeed').value),limit:Number($('seqCampaignLimit').value),recipe_id:$('seqCampaignRecipe').value,creative_profile:$('seqCampaignProfile').value};}
+function seqCampaignConfig(){return {direction:$('seqCampaignDirection').value.trim(),seed:Number($('seqCampaignSeed').value),limit:Number($('seqCampaignLimit').value),recipe_id:$('seqCampaignRecipe').value,creative_profile:$('seqCampaignProfile').value,mode:$('seqCampaignMode').value};}
 function seqCampaignIdentity(){return JSON.stringify([studio.id,seqEpoch,seqState?.revision,seqBoard?.data.board.revision,seqCampaignConfig()]);}
 function seqCampaignInvalidate(){seqCampaignPlan=null;$('seqCampaignJobs').replaceChildren();$('seqCampaignStatus').textContent='';$('seqCampaignRun').disabled=true;}
 function seqCampaignSync(current){
  seqStemOptions($('seqCampaignRecipe'),seqComfyTemplates.map(t=>[t.id,t.id+' · '+t.width+'×'+t.height+' · '+t.references+' refs']),'Auto · lowest compatible workload');
- $('seqCampaignRecipe').disabled=!current||!seqComfyTemplates.length;$('seqCampaignProfile').disabled=!current;
+ $('seqCampaignRecipe').disabled=!current||!seqComfyTemplates.length;$('seqCampaignProfile').disabled=!current;$('seqCampaignMode').disabled=!current;
  const config=seqCampaignConfig();
  if(seqCampaignPlan&&seqCampaignPlan.identity!==seqCampaignIdentity())seqCampaignInvalidate();
  const valid=current&&!!seqBoard?.data.board.shots.length&&!seqBoard.data.review.issues.length&&seqComfyTemplates.length>0;
@@ -1293,7 +1296,7 @@ async function seqCampaignReview(){
  if(identity!==seqCampaignIdentity())return;
  seqCampaignPlan={identity,data};root.textContent=data.jobs.length+' queued · '+seqSecs(data.frames)+'s coverage · '+(data.recoveries||0)+' recoverable · '+seqSecs(data.render_frames??data.frames)+'s new render · '+data.skipped.length+' skipped/deferred. '+data.notice;
  const list=$('seqCampaignJobs');
- for(const job of data.jobs){const row=document.createElement('div');row.className='production-shot';row.textContent='Shot '+job.shot+' · '+(job.action==='recover'?'Reuse verified render '+job.asset:job.template+' · '+job.width+'×'+job.height+' · '+job.native_frames+' model frames')+(job.creative_role?' · '+job.creative_role:'')+' · '+job.references.length+' ordered refs · seed '+job.seed;list.append(row);}
+ for(const job of data.jobs){const row=document.createElement('div');row.className='production-shot';row.textContent='Shot '+job.shot+' · '+(job.action==='recover'?'Reuse verified render '+job.asset:job.template+' · '+job.width+'×'+job.height+' · '+job.native_frames+' model frames')+(job.creative_role?' · '+job.creative_role:'')+(job.baseline_take?' · Challenge take '+job.baseline_take:'')+' · '+job.references.length+' ordered refs · seed '+job.seed;list.append(row);}
  for(const skipped of data.skipped.slice(0,12)){const row=document.createElement('div');row.className='clip-fine';row.textContent='Shot '+skipped.shot+': '+skipped.reason+(skipped.asset?' ('+skipped.asset+')':'');list.append(row);}
  }catch(e){if(id===studio.id&&epoch===seqEpoch)root.textContent=e.message||String(e);}
  finally{seqBusy=false;if(id===studio.id&&epoch===seqEpoch)seqDraw();}
@@ -1311,7 +1314,7 @@ async function seqCampaignRun(){
  if(id!==studio.id||epoch!==seqEpoch)return;
  seqCampaignInvalidate();await seqLoad();if(id!==studio.id)return;await seqBoardRequest();if(id!==studio.id)return;root.textContent=message;
 }
-for(const key of ['seqCampaignDirection','seqCampaignSeed','seqCampaignLimit','seqCampaignRecipe','seqCampaignProfile'])on(key,'input',()=>{seqCampaignInvalidate();seqBoardSync();});
+for(const key of ['seqCampaignDirection','seqCampaignSeed','seqCampaignLimit','seqCampaignRecipe','seqCampaignProfile','seqCampaignMode'])on(key,'input',()=>{seqCampaignInvalidate();seqBoardSync();});
 on('seqCampaignReview','click',seqCampaignReview);on('seqCampaignRun','click',seqCampaignRun);
 let seqCompareKey='';
 function seqCompareClear(){seqCompareKey='';$('seqCompareImage').hidden=true;$('seqCompareImage').removeAttribute('src');$('seqCompareWarnings').replaceChildren();$('seqCompareStatus').textContent='';}

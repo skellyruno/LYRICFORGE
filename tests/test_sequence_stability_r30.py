@@ -126,6 +126,9 @@ def test_generated_preview_range_isolated_from_unrelated_media(tmp_path):
     response=client.get(url+ident,headers={'Range':'bytes=0-127'})
     assert response.status_code==206 and response.content==movie.read_bytes()[:128]
     assert response.headers['content-range'].startswith('bytes 0-127/')
+    still=client.get(url+ident+'?poster=true')
+    assert still.status_code==200 and still.headers['content-type']=='image/jpeg' and still.content.startswith(b'\xff\xd8')
+    assert client.get(url+ident+'?poster=true').content==still.content
     assert client.get(url+'blender-1111111111111111').status_code==404
     registry.asset(tmp_path,ident)['path'].write_bytes(b'corrupt')
     assert client.get(url+ident).status_code==422

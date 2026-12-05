@@ -27,8 +27,16 @@ def digest(value):
                                      separators=(',',':'),allow_nan=False).encode()).hexdigest()
 
 
+def shot_eligible(shot,row,mode):
+    if shot['selected'] is not None or len(shot['takes'])>=8 or not 24<=shot['end']-shot['start']<=180:return False
+    if mode=='fill':return row['can_generate']
+    if mode=='challenge':return row.get('status')=='suggested' and any(t.get('id')==row.get('take') and t.get('quality') is not None for t in shot['takes'])
+    raise ValueError('Unknown campaign mode')
+
+
 def plan(board, revision, assets, review, templates, *, direction, seed=0, limit=4,
-         budget=MAX_PIXELS, recipe_id='', creative_profile='standard'):
+         budget=MAX_PIXELS, recipe_id='', creative_profile='standard',mode='fill'):
+    if mode not in ('fill','challenge'):raise ValueError('Unknown campaign mode')
     if creative_profile not in ('standard','rural_horror'):raise ValueError('Unknown creative campaign profile')
     if not isinstance(direction,str) or not 1<=len(direction.strip())<=600:
         raise ValueError('Provide creative campaign direction')
@@ -56,7 +64,7 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
         ident=shot['id'];n=shot['end']-shot['start']
         def skip(reason,**extra):
             skipped.append({'shot':ident,'reason':reason,**extra})
-        if shot['selected'] is not None or not status[ident]['can_generate']:
+        if not shot_eligible(shot,status[ident],mode):
             skip(status[ident].get('reason') or 'Preserve selected, suggested, protected or ineligible shot');continue
         assigned=[refs[k] for k in shot['references']]
         guidance=creative.get(ident)
@@ -78,7 +86,8 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
             f'Shot {ident}; framing: {shot["framing"]}; motion: {shot["motion"]}.',
             guidance['guidance'] if guidance else '',
             'Ordered visual references: '+roles if roles else '',
-            'Preserve authored appearance and scene continuity.' if roles else '') if x)
+            'Preserve authored appearance and scene continuity.' if roles else '',
+            'Develop an alternate cinematic interpretation while retaining the shot timing.' if mode=='challenge' else '') if x)
         if len(prompt)>1800:
             skip('Combined prompt exceeds workflow budget');continue
         key=digest({'shot':ident,'start':shot['start'],'end':shot['end'],
@@ -90,6 +99,7 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
               'reference_versions':[r['version'] for r in assigned],
               'prompt':prompt,'seed':int(key[:12],16)%1000000000,'campaign_key':key,'action':'generate'}
         if guidance:task['creative_role']=guidance['role']
+        if mode=='challenge':task['baseline_take']=status[ident]['take']
         if key in existing:
             registered={t['asset'] for t in shot['takes']}
             if any(k in registered for k in existing[key]):
@@ -107,5 +117,6 @@ def plan(board, revision, assets, review, templates, *, direction, seed=0, limit
             'skipped':skipped,'frames':frames,'pixel_frames':pixels,'render_frames':render_frames,'recoveries':recoveries,
             'notice':'Review takes before selecting. Pixel-frames are a workload proxy, not a VRAM estimate.'}
     if creative:result['creative_profile']=creative_profile
+    if mode=='challenge':result['mode']=mode;result['notice']='Generate alternatives for reviewed, unselected suggested takes. Original alternatives and selections are preserved.'
     result['plan_id']=digest(result)
     return result

@@ -225,20 +225,17 @@ def test_multicamera_caption_workflow(tmp_path):
                     dest=proof/'r26-blender-board-take.mp4';dest.write_bytes(movie.body())
                     meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dest)]))
                     assert len(meta['streams'])==1 and int(meta['streams'][0]['nb_frames'])==24
-                    page.wait_for_function("(()=>{const v=document.querySelector('#seqBlenderVideo');return v.readyState>=2&&Number.isFinite(v.duration)&&v.duration>.75})()")
-                    page.locator('#seqBlenderVideo').evaluate("v=>{v.pause();v.currentTime=.4}")
-                    page.wait_for_function("(()=>{const v=document.querySelector('#seqBlenderVideo');return !v.seeking&&v.readyState>=2&&Math.abs(v.currentTime-.4)<.05})()")
-                    # Native Chromium controls can paint a spinner on headless capture.
-                    # Wait for a presented decoded frame before capturing.
-                    page.locator('#seqBlenderVideo').evaluate("v=>new Promise(resolve=>{if(v.requestVideoFrameCallback){let done=false;const finish=()=>{if(!done){done=true;resolve(true)}};v.requestVideoFrameCallback(finish);setTimeout(finish,500)}else resolve(true)})")
-                    assert take['quality'] is not None,take
-                    geometry=page.locator('#seqBlenderVideo').evaluate('v=>({aspect:v.clientWidth/v.clientHeight,duration:v.duration})')
-                    assert abs(geometry['aspect']-16/9)<.07 and .75<geometry['duration']<.85,geometry
+                    expect(page.locator('#seqBlenderPlay')).to_be_visible()
+                    video=page.locator('#seqBlenderVideo')
+                    assert video.evaluate("v=>!v.hasAttribute('src')&&v.poster.endsWith('?poster=true')")
+                    poster=page.request.get(video.evaluate('v=>v.poster'));assert poster.ok and poster.headers['content-type']=='image/jpeg'
                     page.locator('#seqBlenderPanel').screenshot(path=str(proof/'r26-blender-provider-wide.png'))
                     page.set_viewport_size({'width':860,'height':720})
-                    geometry=page.locator('#seqBlenderVideo').evaluate('v=>v.clientWidth/v.clientHeight')
-                    assert abs(geometry-16/9)<.07
                     page.locator('#seqBlenderPanel').screenshot(path=str(proof/'r26-blender-provider-compact.png'))
+                    page.locator('#seqBlenderPlay').click()
+                    page.wait_for_function("(()=>{const v=document.querySelector('#seqBlenderVideo');return v.readyState>=2&&Number.isFinite(v.duration)&&v.duration>.75})()")
+                    assert abs(video.evaluate('v=>v.clientWidth/v.clientHeight')-16/9)<.07
+                    assert take['quality'] is not None,take
                     # HTTP contract fixture, not a neural generation runtime. Exercise
                     # the actual production API, registry, reference decode and editor.
                     import importlib.util
@@ -304,6 +301,7 @@ def test_multicamera_caption_workflow(tmp_path):
                             dest=proof/'r29-comfy-contract-fixture.mp4';dest.write_bytes(media.body())
                             metadata=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dest)]))
                             assert len(metadata['streams'])==1 and int(metadata['streams'][0]['nb_frames'])==24
+                            page.locator('#seqComfyPlay').click()
                             page.wait_for_function("document.querySelector('#seqComfyVideo').videoWidth>0")
                             for width,name in [(1280,'wide'),(860,'compact')]:
                                 page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
@@ -440,6 +438,7 @@ def test_multicamera_caption_workflow(tmp_path):
                                     assert asset['has_audio'] is False
                                     media=page.request.get(endpoint+'/talkinghead-media/'+take['asset']);assert media.ok
                                     (proof/'r42-portrait-contract-fixture.mp4').write_bytes(media.body())
+                                    page.locator('#seqPortraitPlay').click()
                                     page.wait_for_function("document.querySelector('#seqPortraitVideo').videoWidth>0")
                                     for width,name in [(1280,'wide'),(860,'compact')]:
                                         page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
@@ -473,6 +472,7 @@ def test_multicamera_caption_workflow(tmp_path):
                                 assert asset['emblem_take']['settings']['motion']=='push' and asset['has_audio'] is False
                                 media=page.request.get(endpoint+'/emblem-media/'+take['asset']);assert media.ok
                                 (proof/'r45-emblem-take.mp4').write_bytes(media.body())
+                                page.locator('#seqEmblemPlay').click()
                                 page.wait_for_function("document.querySelector('#seqEmblemVideo').videoWidth>0")
                                 for width,name in [(1280,'wide'),(860,'compact')]:
                                     page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
