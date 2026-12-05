@@ -682,7 +682,7 @@
 <img id="seqScoutImage" alt="Decoded candidate midpoint frame" hidden/></div>
 </details>
 <details id="seqBlenderPanel" class="board-generation"><summary>Blender take generator</summary><p class="clip-fine">Render the selected shot from a trusted installed Blender scene. The storyboard framing chooses its named camera. Reference assignments remain production metadata.</p>
-<div class="board-fields"><label>Installed scene<select id="seqBlenderTemplate"></select></label><label>Render quality<select id="seqBlenderFormat"><option value="preview">Workbench preview · 360p</option><option value="720p">Cycles CPU · 720p (slow)</option></select></label></div>
+<div class="board-fields"><label>Installed scene<select id="seqBlenderTemplate"></select></label><label>Render quality<select id="seqBlenderFormat"><option value="preview">Workbench preview · 360p</option><option value="720p">Cycles CPU · 720p (slow)</option><option value="1080p">Cycles CPU · 1080p (production)</option></select></label></div>
 <label>Camera variant<select id="seqBlenderVariant"><option value="1">Primary angle</option><option value="2">Alternate angle 2</option><option value="3">Alternate angle 3</option></select></label><button id="seqBlenderGenerate" type="button" class="primary-btn" disabled>Render alternate take</button><p id="seqBlenderStatus" class="clip-fine" role="status" aria-live="polite"></p>
 <video id="seqBlenderVideo" controls preload="metadata" hidden></video></details>
 <details id="seqComfyPanel" class="board-generation"><summary>ComfyUI video generation</summary>

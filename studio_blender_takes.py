@@ -18,7 +18,7 @@ from studio_atomic_publish import publish_staged
 
 ID=re.compile(r'blender-[a-f0-9]{16}')
 TEMPLATE=re.compile(r'[a-z0-9][a-z0-9_-]{0,39}')
-FORMATS={'preview':(640,360),'720p':(1280,720)}
+FORMATS={'preview':(640,360),'720p':(1280,720),'1080p':(1920,1080)}
 MAX_BYTES=200*1024*1024
 MAX_TAKES=24
 LOCK=threading.RLock()
@@ -44,6 +44,8 @@ else:
     scene.cycles.device='CPU'
     scene.cycles.samples=min(32,max(1,scene.cycles.samples))
     scene.cycles.use_denoising=True
+    # Reuse static acceleration structures across authored animation frames.
+    scene.render.use_persistent_data=True
     scene.cycles.seed=int(seed)
 scene.render.fps=30
 scene.render.fps_base=1

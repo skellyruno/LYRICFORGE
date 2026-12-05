@@ -19,3 +19,10 @@ def test_reject_unverified_timing_and_entities():
     for invalid in (XML.replace('<timebase>30</timebase>', '<timebase>24</timebase>'), XML.replace('<out>70</out>', '<out>71</out>'), '<!ENTITY x "x">' + XML):
         with pytest.raises(ValueError):
             compare(XML, invalid)
+
+
+def test_reject_ambiguous_relink_and_detect_disabled_track():
+    ambiguous=XML.replace('<file id="f"/>','<file id="other"><name>clip.mp4</name><pathurl>file://localhost/D:/other/clip.mp4</pathurl></file>')
+    with pytest.raises(ValueError,match='Ambiguous source'):
+        compare(ambiguous,ambiguous)
+    assert not compare(XML,XML.replace('<track>','<track><enabled>FALSE</enabled>'))['matches']

@@ -40,7 +40,12 @@ def test_real_blender_take(tmp_path,monkeypatch):
     cycles=tmp_path/'cycles.mp4';r3=b.render('stage','wide',24,'720p',1,cycles)
     assert r3['engine']=='cycles-cpu' and r3['template_sha256']==r['template_sha256']
     b.check(cycles,24,1280,720)
+    hd=tmp_path/'production-hd.mp4';hd_settings=b.render('stage','wide',24,'1080p',1,hd)
+    b.check(hd,24,1920,1080)
+    hd_id=b.publish(tmp_path,hd,hd_settings,1,[])
+    assert b.assets(tmp_path)[hd_id]['blender_take']['settings']['width']==1920
     if os.environ.get('SCENE_PROOF_DIR'):
         import shutil
         proof=Path(os.environ['SCENE_PROOF_DIR']);proof.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(cycles,proof/'r50-blender-cycles-720p.mp4')
+        shutil.copyfile(hd,proof/'r52-blender-cycles-1080p.mp4')

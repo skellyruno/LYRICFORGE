@@ -6,6 +6,7 @@ No threshold, automatic take selection, or model downloads.
 """
 import os
 import numpy as np
+from studio_appearance_samples import SampleEncoder, temporal
 
 KINDS={'location','look','prop'}
 
@@ -23,9 +24,9 @@ def review(references,takes,*,model_root=None,cancel=lambda:None):
         encoder=ObjectEncoder(root)
     except Exception as exc:
         return {'status':'unavailable','takes':[],'notice':'Configured local appearance model could not be loaded: '+type(exc).__name__}
-    def embed(frame):
-        # Comparison decoder supplies RGB, existing object encoder expects BGR.
-        return encoder.embed(np.ascontiguousarray(frame[:,:,::-1]))
+    # Decode pixels are RGB; the existing model expects BGR. Reuse identical
+    # decoded samples only within this review, not across model versions/jobs.
+    embed=SampleEncoder(lambda frame:encoder.embed(np.ascontiguousarray(frame[:,:,::-1])))
     gallery=[];rows=[]
     for r,frame in selected:
         cancel()
@@ -39,7 +40,7 @@ def review(references,takes,*,model_root=None,cancel=lambda:None):
             try:vectors.append(embed(frame))
             except Exception as exc:return {'status':'inference_failed','takes':[],'notice':'Take encoding failed: '+type(exc).__name__}
         scores=np.clip(np.stack(vectors)@ref.T,-1.,1.)
-        rows.append({'id':ident,'references':[{'id':r['id'],'kind':r['kind'],'name':r['name'],'median':round(float(np.median(scores[:,i])),4),'minimum':round(float(np.min(scores[:,i])),4)} for i,(r,_) in enumerate(selected)]})
+        rows.append({'id':ident,'temporal':temporal(vectors),'references':[{'id':r['id'],'kind':r['kind'],'name':r['name'],'median':round(float(np.median(scores[:,i])),4),'minimum':round(float(np.min(scores[:,i])),4)} for i,(r,_) in enumerate(selected)]})
     cancel()
-    return {'status':'sampled','model_sha256':SHA256,'samples_per_take':3,'takes':rows,
-            'notice':'DINOv2 whole-frame cosine similarity, not identity, object detection, continuity probability or artistic quality. No selection changed.'}
+    return {'status':'sampled','model_sha256':SHA256,'samples_per_take':3,'sample_statistics':embed.statistics(),'takes':rows,
+            'notice':'DINOv2 whole-frame reference and adjacent-sample cosine similarity. Motion, cuts and lighting may change scores; not identity, object detection, continuity probability or artistic quality. No selection changed.'}

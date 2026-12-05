@@ -25,6 +25,7 @@ def signature(xml):
     if not 1 <= total <= 2_592_000:
         raise ValueError('Invalid sequence duration')
     files = {}
+    locations = {}
     for f in seq.findall('.//file'):
         ident, name = f.get('id'), f.findtext('name')
         url = f.findtext('pathurl')
@@ -34,6 +35,10 @@ def signature(xml):
             if ident in files and files[ident] != name:
                 raise ValueError('Conflicting source file identities')
             files[ident] = name
+            if url:
+                locations.setdefault(name, set()).add(url)
+    if any(len(v)>1 for v in locations.values()):
+        raise ValueError('Ambiguous source basenames; uniquely name media before round-trip comparison')
     rows = []
     for kind in ('video', 'audio'):
         for track_index, track in enumerate(seq.findall('media/' + kind + '/track'), 1):
@@ -46,8 +51,9 @@ def signature(xml):
                 if not 0 <= start < end <= total or not 0 <= offset < out or end-start != out-offset:
                     raise ValueError('Invalid or retimed clip range')
                 enabled = clip.findtext('enabled', 'TRUE').upper() == 'TRUE'
+                track_enabled = track.findtext('enabled', 'TRUE').upper() == 'TRUE'
                 source_track = int(clip.findtext('sourcetrack/trackindex', '1'))
-                rows.append((kind, track_index, files[f.get('id')], start, end, offset, out, enabled, source_track))
+                rows.append((kind, track_index, files[f.get('id')], start, end, offset, out, enabled, source_track, track_enabled))
                 if len(rows) > 5000:
                     raise ValueError('Interchange clip budget exceeded')
     return total, Counter(rows)
@@ -59,7 +65,7 @@ def compare(expected, returned):
     return {'matches': a == b and before == after, 'expected_frames': a, 'returned_frames': b,
             'expected_clips': sum(before.values()), 'returned_clips': sum(after.values()),
             'missing': list((before-after).elements()), 'unexpected': list((after-before).elements()),
-            'scope': '30 fps track order, source filenames, source track, enabled state and exact edit ranges; not source content identity, effects, color, audio mix or actual NLE import proof.'}
+            'scope': '30 fps track order, source filenames, source track, clip/track enabled state and exact edit ranges; not source content identity, effects, color, audio mix or actual NLE import proof.'}
 
 
 def main():

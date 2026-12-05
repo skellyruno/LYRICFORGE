@@ -15,6 +15,7 @@ import time
 import uuid
 from urllib.parse import urlencode
 from studio_comfy_preflight import inspect_graph
+from studio_comfy_graph import validate_output_graph
 from studio_comfy_delivery import run_conform, verify_clock, publish_new
 
 MAX_JSON=2_000_000
@@ -78,6 +79,7 @@ def read_template(path):
         collect(node['inputs'])
     required={'$SKELL_TEXT','$SKELL_SEED','$SKELL_FRAMES'}|{f'$SKELL_REFERENCE_{i}' for i in range(1,refs+1)}
     if tokens!=required:raise ValueError('Workflow must bind text, seed, frames and every declared reference')
+    validate_output_graph(g,t['output_node'],required)
     return t,hashlib.sha256(raw).hexdigest()
 
 

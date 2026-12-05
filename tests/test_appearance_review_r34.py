@@ -22,6 +22,8 @@ def test_real_neural_appearance_evidence():
     r=review(refs,[(1,[a,c,a]),(2,[b,b,b])]);assert r['status']=='sampled' and r['samples_per_take']==3
     x,y=(t['references'][0] for t in r['takes']);assert x['median']>.999 and x['minimum']>y['median']
     assert all(len(t['references'])==1 for t in r['takes'])
+    assert r['sample_statistics']=={'requested':7,'encoded':3,'reused':4}
+    assert r['takes'][1]['temporal']['minimum']>.999
 
 
 def test_cancel_propagates(monkeypatch):
@@ -29,3 +31,19 @@ def test_cancel_propagates(monkeypatch):
     x=np.zeros((80,120,3),np.uint8)
     with pytest.raises(RuntimeError,match='Cancelled'):
         review([({'kind':'look'},x)],[(1,[x]*3)],model_root='/missing',cancel=cancel)
+
+
+@pytest.mark.skipif(not os.environ.get('SKELLYMOTION_OBJECT_MODELS'),reason='optional pinned model not installed')
+def test_decoded_video_appearance_evidence(tmp_path):
+    import subprocess
+    from studio_take_comparison import decode
+    paths=[tmp_path/'moving.mp4',tmp_path/'other.mp4']
+    for path,pattern in zip(paths,('testsrc2=s=240x136:r=30:d=2','color=c=blue:s=240x136:r=30:d=2')):
+        subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i',pattern,'-c:v','libx264','-threads','1',str(path)],check=True,timeout=30)
+    a,b=[decode(path,0,60) for path in paths]
+    ref={'id':'set','name':'Fictional set','kind':'location'}
+    r=review([(ref,a[0])],[(1,[a[0],a[0],a[0]]),(2,[b[0],b[0],b[0]]),(3,[a[0],a[5],a[-1]])])
+    assert r['status']=='sampled' and r['sample_statistics']['reused']>=5
+    assert r['takes'][0]['references'][0]['median']>.999
+    assert r['takes'][1]['references'][0]['median']<r['takes'][0]['references'][0]['median']
+    assert len(r['takes'][2]['temporal']['adjacent_cosine'])==2

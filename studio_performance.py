@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import time
 from typing import Any
+from studio_encoding_budget import hardware_bitrate
 
 def waveform_envelope(pcm, points: int) -> list[float]:
     """Bounded, finite display envelope for decoded mono PCM (not audio output).
@@ -128,9 +129,7 @@ def encode_args(encoder: str, speed: str, width: int, height: int, threads: int)
                 "-threads", str(max(1, threads)), "-pix_fmt", "yuv420p"]
     # HW encoders differ in their private rate-control options. A generic,
     # bounded bitrate is compatible with NVENC/QSV/AMF and avoids invalid presets.
-    megapixels = (width * height) / 1_000_000
-    bitrate = round(max(1.5, min(12.0, megapixels * (4.0 if speed == "fast" else
-                                                    5.5 if speed == "balanced" else 7.0))), 1)
+    bitrate = hardware_bitrate(speed,width,height)
     return ["-c:v", encoder, "-b:v", f"{bitrate}M",
             "-maxrate", f"{round(bitrate * 1.5, 1)}M", "-bufsize", f"{round(bitrate * 3, 1)}M",
             "-pix_fmt", "nv12"]
