@@ -7,16 +7,18 @@ import subprocess
 import numpy as np
 import studio_mv_alignment as alignment
 from studio_stem_direction import check_range, fingerprint
+from studio_scratch_pcm import checked_pcm, covered_frames
 
 
-def decode(asset, offset, frames):
+def decode(asset, offset, frames, *, terminal_camera=False):
     version=fingerprint(asset);path=Path(asset['path']).resolve();rate=alignment.RATE
     try:
-        raw=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-ss',f'{offset/30:.9f}','-i',str(path),'-t',f'{frames/30:.9f}','-map','0:a:0','-vn','-ac','1','-ar',str(rate),'-f','f32le','-'],timeout=90)
+        # A seek to zero is unnecessary and can introduce decoder-dependent priming.
+        seek=['-ss',f'{offset/30:.9f}'] if offset else []
+        raw=subprocess.check_output(['ffmpeg','-v','error','-nostdin',*seek,'-i',str(path),'-t',f'{frames/30:.9f}','-map','0:a:0','-vn','-ac','1','-ar',str(rate),'-f','f32le','-'],timeout=90)
     except (subprocess.SubprocessError,OSError) as exc:raise ValueError('Cannot decode scratch audio') from exc
-    pcm=np.frombuffer(raw,dtype='<f4');expected=round(frames*rate/30)
-    if abs(len(pcm)-expected)>round(rate*.02) or not np.isfinite(pcm).all() or fingerprint(asset)!=version:raise ValueError('Scratch audio changed or has incomplete coverage')
-    return np.pad(pcm[:expected],(0,max(0,expected-len(pcm))))
+    if fingerprint(asset)!=version:raise ValueError('Scratch audio changed during decode')
+    return checked_pcm(raw,round(frames*rate/30),rate,terminal_camera=terminal_camera)
 
 
 def unambiguous(reference,query,candidate):
@@ -66,7 +68,10 @@ def suggest(state,assets,mix_layer,cameras,*,cancel=lambda:None,progress=lambda 
             if clock is None:raise ValueError('Camera audio/video clock not supported')
             total=math.floor(clock*30+1e-7);lo,hi=cam.get('approved_range',(0,total));hi=min(hi,total)
             if not 0<=lo<hi or hi-lo<n:raise ValueError('Camera lacks approved full mix coverage')
-            reference=decode(cam,lo,hi-lo)
+            reference=decode(cam,lo,hi-lo,terminal_camera=hi==total)
+            # Never approve a source interval extending beyond the decoded audio.
+            hi=min(hi,lo+covered_frames(reference,alignment.RATE))
+            if hi-lo<n:raise ValueError('Decoded camera audio lacks full mix coverage')
             candidate=align_multiphase(reference,query)
             if candidate is None:raise ValueError('Scratch match ambiguous or weak')
             offset=lo+round(candidate['offset']*30)

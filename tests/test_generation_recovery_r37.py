@@ -8,8 +8,9 @@ import studio_comfy_takes as c
 
 def asset(task):
     return {'has_video':True,'comfy_take':{'shot':task['shot'],'references':task['references'],
-        'settings':{**{k:task[k] for k in ('campaign_key','template','template_sha256','frames','native_frames','width','height','seed')},
-        'prompt_sha256':hashlib.sha256(task['prompt'].encode()).hexdigest()}}}
+        'settings':{**{k:task[k] for k in ('campaign_key','template','template_sha256','frames','native_frames','width','height','seed','reference_versions')},
+        'prompt_sha256':hashlib.sha256(task['prompt'].encode()).hexdigest(),
+        'reference_sha256':['a'*64 for _ in task['references']]}}}
 
 
 def test_recovery_cost_and_provenance():

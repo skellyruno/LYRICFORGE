@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: python -m pip install numpy opencv-python-headless pytest Pillow onnxruntime==1.23.2
+      - run: python -m pip install -c constraints/web-compat.txt numpy opencv-python-headless pytest Pillow onnxruntime==1.23.2
       - uses: actions/cache@v4
         with:
           path: object-models

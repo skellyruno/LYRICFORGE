@@ -27,3 +27,13 @@ def test_invalid_quad_and_asset():
     with pytest.raises(ValueError):projected_ink(a[:,:,:3],q,(320,180))
     with pytest.raises(ValueError):projected_ink(a,[[0,0]]*4,(320,180))
     with pytest.raises(ValueError):projected_ink(a,q,(1,180))
+
+
+def test_compatible_fallback_preserves_legacy_pixels(monkeypatch):
+    import studio_mv_projection_ink as p
+    monkeypatch.setattr(p,'_single_channel_compatible',lambda:False)
+    rng=np.random.default_rng(51)
+    for w,h in ((320,180),(640,360),(1920,1080)):
+        asset=rng.integers(0,256,(71,91,4),dtype=np.uint8)
+        q=np.float32([[.1*w,.1*h],[.9*w,.05*h],[.8*w,.9*h],[.05*w,.85*h]])
+        np.testing.assert_array_equal(p.projected_ink(asset,q,(w,h)),legacy(asset,q,(w,h)))

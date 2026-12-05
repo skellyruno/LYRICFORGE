@@ -4,5 +4,6 @@
 # remove only after testing a compatible upstream FastAPI/telemetry update.
 opentelemetry-api==1.45.3
 
-# R50: OpenCV 5.1 stereoRectify regressed the existing calibrated-depth suite.
-opencv-python-headless>=4.10,<5
+# R51: 5.1 regressed stereoRectify; 4.14 changed single-channel interpolation.
+# 4.13.0.92 passes the original exact-pixel local projection fixtures.
+opencv-python-headless==4.13.0.92

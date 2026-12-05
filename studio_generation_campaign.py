@@ -3,6 +3,7 @@ import hashlib
 import json
 import threading
 from studio_comfy_takes import native_frames
+from studio_campaign_provenance import recoverable
 
 MAX_PIXELS = 600 * 1280 * 720
 _lock = threading.Lock()
@@ -24,23 +25,6 @@ def release(project):
 def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,
                                      separators=(',',':'),allow_nan=False).encode()).hexdigest()
-
-
-def recoverable(asset, task):
-    """Registry validation has already checked the file digest and exact clock.
-
-    Require matching production provenance as well, never just a filename/key.
-    """
-    take=asset.get('comfy_take') or {};settings=take.get('settings') or {}
-    expected={'campaign_key':task['campaign_key'],'template':task['template'],
-              'template_sha256':task['template_sha256'],'frames':task['frames'],
-              'width':task['width'],'height':task['height'],'seed':task['seed'],
-              'prompt_sha256':hashlib.sha256(task['prompt'].encode()).hexdigest()}
-    return (asset.get('has_video') is True and take.get('shot')==task['shot']
-            and take.get('references')==task['references']
-            and all(settings.get(k)==v for k,v in expected.items())
-            and settings.get('native_frames',task['native_frames'])==task['native_frames']
-            and settings.get('reference_versions',task['reference_versions'])==task['reference_versions'])
 
 
 def plan(board, revision, assets, review, templates, *, direction, seed=0, limit=4,
