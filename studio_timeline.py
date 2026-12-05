@@ -200,12 +200,14 @@ def suggestions(timeline:dict, words:list[dict], library:dict, scene_times=()) -
     return [{k:v for k,v in item.items() if k not in ('priority','asset')} for item in sorted(result,key=lambda x:-x['priority'])[:6]]
 
 
-def render(timeline:dict, assets:dict, output:Path, *, width=1280,height=720,timeout=1800,check_cancel=lambda:None,progress=lambda n,total:None):
+def render(timeline:dict, assets:dict, output:Path, *, width=1280,height=720,timeout=1800,check_cancel=lambda:None,progress=lambda n,total:None,internal_pcm=False):
     """Render checked, server-generated plan; stage segments then atomically publish.
 
     Segments use independent video/audio trims. 48 kHz is divisible by 30 fps.
     MOV/PCM staging preserves exact 30fps ticks and avoids per-piece AAC priming; encode AAC once at publish.
     """
+    if internal_pcm and Path(output).suffix.lower()!='.mov':raise ValueError('Internal PCM requires MOV staging')
+    sample_format='flt' if internal_pcm else 's16'; audio_codec='pcm_f32le' if internal_pcm else 'pcm_s16le'
     if width%2 or height%2 or min(width,height)<16: raise ValueError('Invalid dimensions')
     output=Path(output); output.parent.mkdir(parents=True,exist_ok=True)
     def run(args):
@@ -234,12 +236,12 @@ def render(timeline:dict, assets:dict, output:Path, *, width=1280,height=720,tim
             if p['audio'] is not None:args+=['-ss',f"{p['audio_start']/FPS:.9f}",'-i',path(p['audio'])]
             else:args+=['-f','lavfi','-i','anullsrc=r=48000:cl=stereo']
             vf=f'[0:v]fps=30,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration={length:.9f},trim=end_frame={n},setpts=PTS-STARTPTS[v]'
-            af=f'[1:a]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,apad,atrim=end_sample={samples},asetpts=PTS-STARTPTS[a]'
+            af=f'[1:a]aresample=48000,aformat=sample_fmts={sample_format}:channel_layouts=stereo,apad,atrim=end_sample={samples},asetpts=PTS-STARTPTS[a]'
             target=root/f'part-{i:03d}.mov'
-            run([*args,'-filter_complex_threads','1','-filter_complex',vf+';'+af,'-map','[v]','-map','[a]','-c:v','libx264','-preset','veryfast','-crf','18','-threads','2','-c:a','pcm_s16le','-video_track_timescale','30000','-movie_timescale','48000','-t',f'{length:.9f}',str(target)])
+            run([*args,'-filter_complex_threads','1','-filter_complex',vf+';'+af,'-map','[v]','-map','[a]','-c:v','libx264','-preset','veryfast','-crf','18','-threads','2','-c:a',audio_codec,'-video_track_timescale','30000','-movie_timescale','48000','-t',f'{length:.9f}',str(target)])
             files.append(target);progress(i+1,len(timeline['pieces'])+1)
         # The manifest uses generated basenames only, no user path interpolation.
         manifest=root/'concat.txt';manifest.write_text(''.join(f"file '{p.name}'\n" for p in files),encoding='utf-8')
-        staged=root/'result.mp4';run(['-f','concat','-safe','1','-i',str(manifest),'-map','0:v:0','-map','0:a:0','-c:v','copy','-c:a','aac','-b:a','192k','-video_track_timescale','30000','-movie_timescale','48000','-movflags','+faststart',str(staged)])
+        staged=root/('result.mov' if internal_pcm else 'result.mp4');audio_args=['-c:a','copy'] if internal_pcm else ['-c:a','aac','-b:a','192k'];run(['-f','concat','-safe','1','-i',str(manifest),'-map','0:v:0','-map','0:a:0','-c:v','copy',*audio_args,'-video_track_timescale','30000','-movie_timescale','48000','-movflags','+faststart',str(staged)])
         if not staged.is_file() or not staged.stat().st_size:raise RuntimeError('Timeline output was not created')
         check_cancel();os.replace(staged,output);progress(len(files)+1,len(files)+1)

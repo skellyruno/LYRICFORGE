@@ -7,8 +7,9 @@ import subprocess
 from pathlib import Path
 import numpy as np
 from studio_media_probe import stamp
+from studio_analog_optics import animate, spread, crop_center
 
-KINDS={'mirror-left','mirror-right','echo','burn','leader'}
+KINDS={'mirror-left','mirror-right','diptych','echo','burn','leader'}
 MAX_FRAMES=18000
 MAX_EVENTS=24
 
@@ -71,7 +72,7 @@ def analyze_samples(frames):
     edges=np.flatnonzero(np.diff(np.r_[False,symmetric,False].astype(np.int8)))
     motion=np.mean(np.abs(g[1:]-g[:-1]),axis=1)
     # Horizontal motion center is a composition cue, never a person detector.
-    anchors=[]
+    anchors=[];motion_windows=[]
     for start in range(0,len(motion),10):
         v=motion[start:start+10].mean(axis=0);v=np.maximum(v-np.median(v),0);mass=float(v.sum())
         if mass>.10:
@@ -82,7 +83,12 @@ def analyze_samples(frames):
                 center=.5*float((v@np.linspace(0,1,len(v)))/max(1e-6,v.sum()))+.5*float((dark@np.linspace(0,1,len(dark)))/dark.sum())
             else:center=float((v@np.linspace(0,1,len(v)))/mass)
             anchors.append([start*3,round(float(np.clip(center,.25,.75)),3)])
-    return {'anchors':anchors,'cuts':cuts,'flashes':flashes,'mirrors':[[int(a*3),int(b*3)] for a,b in edges.reshape(-1,2) if b-a>=5],
+            mass=float(v.sum())
+            if mass>.05:
+                cdf=np.cumsum(v)/mass
+                lo,hi=(float(np.searchsorted(cdf,q))/(len(v)-1) for q in (.08,.92))
+                motion_windows.append([start*3,round(lo,3),round(hi,3)])
+    return {'anchors':anchors,'motion_windows':motion_windows,'cuts':cuts,'flashes':flashes,'mirrors':[[int(a*3),int(b*3)] for a,b in edges.reshape(-1,2) if b-a>=5],
             'samples':len(x),'threshold':round(threshold,4)}
 
 
@@ -102,7 +108,7 @@ def scan(state,assets):
         for a,b in visible_ranges(x['at'],x['at']+x['length'],[interval(y) for y in visual[i+1:]]):
             segments.append((a,b,x['asset'],x['offset']+a-x['at']))
     if len(segments)>32:raise ValueError('Visual rhythm review supports 32 visible picture ranges')
-    out={'cuts':[],'flashes':[],'mirrors':[],'anchors':[],'samples':0}
+    out={'cuts':[],'flashes':[],'mirrors':[],'anchors':[],'motion_windows':[],'samples':0}
     for cursor,end,key,offset in sorted(segments):
         path=Path(assets[key]['path']);version=stamp(path);n=end-cursor
         if cursor:out['cuts'].append(cursor)
@@ -114,6 +120,7 @@ def scan(state,assets):
         if raw:
             r=analyze_samples(np.frombuffer(raw,np.uint8).reshape(-1,54,96,3));out['samples']+=r['samples']
             out['anchors'] += [[cursor+t,x] for t,x in r['anchors'] if t<n]
+            out['motion_windows'] += [[cursor+t,lo,hi] for t,lo,hi in r['motion_windows'] if t<n]
             out['cuts'] += [cursor+x for x in r['cuts'] if x<n]
             out['flashes'] += [cursor+x for x in r['flashes'] if x<n]
             out['mirrors'] += [[cursor+a,cursor+min(b,n)] for a,b in r['mirrors'] if a<n]
@@ -132,24 +139,25 @@ def propose(state,analysis,*,strength=.65,seed=13,matte=True,beats=(),outro=None
         nonlocal busy
         if len(events)>=MAX_EVENTS or a<0 or a+n>end or busy+n>limit or overlap(a,a+n,safe+[(x['at'],x['at']+x['length']) for x in events]):return False
         events.append({'kind':kind,'at':a,'length':n});busy+=n;return True
-    optical_count=0
-    for i,a in enumerate(cuts[1:-1]):
+    optical_count=0;optical_starts=[]
+    eligible=[(a,i) for i,a in enumerate(cuts[1:-1]) if 24<=a<=end-8 and not any(abs(a-f)<24 for f in flashes)]
+    for a,i in spread(eligible,0,end):
         if optical_count>=8:break
-        if a<24 or a-last<240 or any(abs(a-f)<24 for f in flashes):continue
-        if add('leader' if (i+seed)%3==0 else 'burn',a-8,16):last=a;optical_count+=1
+        if any(abs(a-v)<240 for v in optical_starts):continue
+        if add('leader' if (i+seed)%3==0 else 'burn',a-8,16):optical_starts.append(a);optical_count+=1
     # Long static performances still get an occasional accent; no beat obligation.
     spans=[(start,min(start+240,b)) for a,b in zip(cuts,cuts[1:]) for start in range(a,b,240)]
-    composition_count=0;last_composition=-180
-    for i,(a,b) in enumerate(spans):
+    composition_count=0;composition_starts=[]
+    for a,b in spread([(a,min(b,end)) for a,b in spans if a<end],0,end):
         if b-a<48:continue
         start=max(45,a+12);n=min(75,b-start-8)
-        if n<24 or start-last_composition<180 or overlap(start,start+n,existing) or any(abs(start-x['at'])<45 for x in events):continue
+        if n<24 or any(abs(start-v)<180 for v in composition_starts) or overlap(start,start+n,existing) or any(abs(start-x['at'])<45 for x in events):continue
         kind=('mirror-left','echo','mirror-right')[(composition_count+seed)%3]
+        center=crop_center(analysis.get('motion_windows',[]),start,start+n)
+        if kind.startswith('mirror-') and center is None:kind='diptych'
         if add(kind,start,n):
-            composition_count+=1;last_composition=start
-            if kind.startswith('mirror-'):
-                centers=[x for t,x in analysis.get('anchors',[]) if start-15<=t<start+n]
-                events[-1]['anchor']=round(float(np.median(centers)),3) if centers else .5
+            composition_count+=1;composition_starts.append(start)
+            if kind.startswith('mirror-'):events[-1]['anchor']=center
         if composition_count>=10:break
     events.sort(key=lambda x:x['at']);cfg['events']=events;validate(cfg,total)
     close=max(0,total-min(240,max(45,total//12)))
@@ -197,7 +205,7 @@ def graph(state,video,idx,width,height,tmp):
         label=f'ar{counter}';counter+=1;parts.append(f'[{current}]{filters}[{label}]');current=label
     def enabled(rows):return '+'.join(f'gte(n,{a})*lt(n,{b})' for a,b in rows) or '0'
     guard="enable='not("+enabled(safe)+")'"
-    if width*height>1920*1080:raise ValueError('Analog Ritual currently supports up to 1080p picture area')
+    if width%4 or height%2 or width*height>1920*1080:raise ValueError('Analog Ritual requires a multiple-of-four width and supports up to 1080p picture area')
     step('settb=1/30,setpts=N,format=yuv420p')
     original=None
     if safe:
@@ -206,36 +214,54 @@ def graph(state,video,idx,width,height,tmp):
     step(f"colorbalance=rs={-.045*s:.4f}:gs={.025*s:.4f}:bs={.055*s:.4f}:rm={-.02*s:.4f}:gm={.018*s:.4f}:pl=1:{guard}")
     # A full central crop is duplicated, not a half-face cut at the seam.
     # At most five quantized crop centers keep the number of graph branches bounded.
-    groups={}
-    for r in events:
-        if not r['kind'].startswith('mirror-'):continue
-        center=round(r.get('anchor',.5)*8)/8
-        groups.setdefault((r['kind'],center),[]).append((r['at'],r['at']+r['length']))
-    for (kind,center),spans in groups.items():
+    mirrors=[r for r in events if r['kind'].startswith('mirror-')]
+    if mirrors:
+        half=width//2;expr='0'
+        # A single crop branch for all center/side variations, evaluated on the
+        # canonical frame clock. Avoid reprocessing every frame for each group.
+        for r in reversed(mirrors):
+            center=round(r.get('anchor',.5)*8)/8
+            x=max(0,min(width-half,round(width*(center-.25)/2)*2))
+            expr=f'if(gte(n,{r["at"]})*lt(n,{r["at"]+r["length"]}),{x},{expr})'
+        spans=[(r['at'],r['at']+r['length']) for r in mirrors]
+        right=[(r['at'],r['at']+r['length']) for r in mirrors if r['kind']=='mirror-right']
         a,b,c,d,e=(f'arm{counter}{k}' for k in 'abcde');label=f'ar{counter}';counter+=1
-        half=width//2;x=max(0,min(width-half,round(width*(center-.25)/2)*2))
-        parts += [f'[{current}]split[{a}][{b}]',f'[{b}]crop={half}:{height}:{x}:0,split[{c}][{d}]',f'[{d}]hflip[{e}]']
-        order=f'[{c}][{e}]' if kind=='mirror-left' else f'[{e}][{c}]'
-        pair=f'armp{counter}';parts += [f'{order}hstack=inputs=2[{pair}]',f"[{a}][{pair}]blend=all_expr='B':shortest=1:enable='{enabled(spans)}'[{label}]"]
+        parts += [f'[{current}]split[{a}][{b}]',f"[{b}]crop={half}:{height}:x='{expr}':y=0,hflip=enable='{enabled(right)}',split[{c}][{d}]",f'[{d}]hflip[{e}]']
+        pair=f'armp{counter}';parts += [f'[{c}][{e}]hstack=inputs=2[{pair}]',f"[{a}][{pair}]overlay=shortest=1:enable='{enabled(spans)}'[{label}]"]
+        current=label
+    diptychs=[(r['at'],r['at']+r['length']) for r in events if r['kind']=='diptych']
+    if diptychs:
+        a,b,c,d,e=(f'ard{counter}{k}' for k in 'abcde');label=f'ar{counter}';counter+=1
+        half=width//2
+        parts += [f'[{current}]split[{a}][{b}]',f'[{b}]scale={half}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={half}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,split[{c}][{d}]',f'[{d}]hflip[{e}]']
+        pair=f'ardp{counter}';parts += [f'[{c}][{e}]hstack=inputs=2[{pair}]',f"[{a}][{pair}]overlay=shortest=1:enable='{enabled(diptychs)}'[{label}]"]
         current=label
     echoes=[(r['at'],r['at']+r['length']) for r in events if r['kind']=='echo']
-    if echoes:step(f"tmix=frames=7:weights='1 0 0 0 0 0 3':enable='{enabled(echoes)}'")
+    if echoes:
+        # tmix's internal timeline bypass can return the oldest buffered
+        # frame and corrupt content timing. Always run it on a separate
+        # branch; select the mixed picture on the canonical output clock.
+        a,b,c=(f'are{counter}{k}' for k in 'abc');label=f'ar{counter}';counter+=1
+        parts += [f'[{current}]split[{a}][{b}]',
+                  f"[{b}]tmix=frames=13:weights='0.45 0 0 0 0 0 0.8 0 0 0 0 0 3',settb=1/30,setpts=N[{c}]",
+                  f"[{a}][{c}]overlay=shortest=1:enable='{enabled(echoes)}'[{label}]"]
+        current=label
     # Bright-pass halation: subtle screen glow, not a full-frame fog layer.
     a,b,c=(f'arh{counter}{k}' for k in 'abc');label=f'ar{counter}';counter+=1
-    parts += [f'[{current}]format=gbrp,split[{a}][{b}]',f"[{b}]lutrgb=r='max(val-155,0)*2':g='max(val-165,0)*2':b='max(val-180,0)*2',gblur=sigma={max(1,min(10,height/100)):.3f}[{c}]",f"[{a}][{c}]blend=all_mode=screen:all_opacity={.16*s:.4f}:shortest=1:{guard}[{label}]"]
+    parts += [f'[{current}]format=gbrp,split[{a}][{b}]',f"[{b}]scale={max(16,width//4)}:{max(16,height//4)}:flags=area,lutrgb=r='max(val-155,0)*2':g='max(val-165,0)*2':b='max(val-180,0)*2',gblur=sigma={max(.6,min(10,height/100)/4):.3f},scale={width}:{height}:flags=bilinear[{c}]",f"[{a}][{c}]blend=all_mode=screen:all_opacity={.16*s:.4f}:shortest=1:{guard}[{label}]"]
     current=label;step(f"format=yuv420p,noise=c0s={max(1,round(6*s))}:c0f=t+u:c0_seed={cfg['seed']}:{guard}")
     for i,r in enumerate(events):
         if r['kind'] not in ('burn','leader'):continue
-        path=tmp/f'analog-{i}.png';plate(r['kind'],cfg['seed']+i,path);n=r['length'];at=r['at'];label=f'ar{counter}';counter+=1;tex=f'art{i}'
-        args += ['-loop','1','-framerate','30','-t',f'{n/30:.9f}','-i',str(path)]
+        n=r['length'];path=animate(r['kind'],cfg['seed']+i,n,tmp/f'analog-{i}');at=r['at'];label=f'ar{counter}';counter+=1;tex=f'art{i}'
+        args += ['-framerate','30','-start_number','0','-i',str(path)]
         parts += [f'[{idx}:v]scale={width}:{height},format=rgba,colorchannelmixer=aa={s:.4f},trim=end_frame={n},settb=1/30,setpts=N,fade=t=in:s=0:n=4:alpha=1,fade=t=out:s={n-4}:n=4:alpha=1,setpts=PTS+{at}[{tex}]',
                   f"[{current}][{tex}]overlay=eof_action=pass:repeatlast=0:enable='gte(n,{at})*lt(n,{at+n})'[{label}]"]
         current=label;idx+=1
     if original:
-        label=f'ar{counter}';counter+=1;parts.append(f"[{original}][{current}]blend=all_expr='B':shortest=1:{guard}[{label}]");current=label
+        label=f'ar{counter}';counter+=1;parts.append(f"[{original}][{current}]overlay=shortest=1:{guard}[{label}]");current=label
     bars=0
     # Existing overlays are never obscured by an unexpected new matte.
     if cfg['matte'] and width>height and not any(x['kind'] in ('title','tracked','participant','editorial') or x['id'].startswith('ritual-emblem-') for x in state['layers']):
         bars=max(0,round((height-width/2.82)/4)*2)
         if bars:step(f'drawbox=x=0:y=0:w=iw:h={bars}:color=black:t=fill,drawbox=x=0:y=ih-{bars}:w=iw:h={bars}:color=black:t=fill')
-    return args,parts,current,{'profile':'analog_ritual','applied_events':events,'protected_events':len(cfg['events'])-len(events),'matte_pixels':bars,'matte_suppressed':bool(cfg['matte'] and width>height and not bars and width/height<2.82)}
+    return args,parts,current,{'profile':'analog_ritual','applied_events':events,'protected_events':len(cfg['events'])-len(events),'animated_optical_events':sum(r['kind'] in ('burn','leader') for r in events),'matte_pixels':bars,'matte_suppressed':bool(cfg['matte'] and width>height and not bars and width/height<2.82)}

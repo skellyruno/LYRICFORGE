@@ -20,7 +20,8 @@ def test_render_sfx_slice_and_hardware_fallback(tmp_path,monkeypatch):
         return run(args,*rest,**kw)
     monkeypatch.setattr(renderer,'run',fail_gpu)
     out=tmp_path/'cut.mp4';stats=renderer.render(s,a,out,width=160,height=90,encoder='auto')
-    assert stats['encoder']=='libx264' and 'h264_qsv' in stats['fallback'] and len(calls)==2
+    assert stats['encoder']=='libx264' and 'h264_qsv' in stats['fallback'] and len([c for c in calls if 'copy' not in c])==2
+    assert sum('copy' in c and 'aac' in c for c in calls)==stats['headroom']['attempts']+1
     probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=duration,nb_frames','-of','json',str(out)]));assert all(float(x['duration'])==2.5 for x in probe['streams'])
     def audio(path):return np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-i',str(path),'-vn','-ac','1','-ar','48000','-f','f32le','pipe:1']),dtype=np.float32)
     orig=audio(ref);cut=audio(out)

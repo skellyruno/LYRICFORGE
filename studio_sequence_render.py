@@ -13,6 +13,7 @@ import studio_cinematic_layers as cine
 import studio_cinematic_effects as effects
 import studio_analog_ritual as analog
 from studio_atomic_publish import publish_staged
+from studio_export_headroom import deliver as deliver_headroom
 
 def run(args, cancel, timeout=1800, *, cwd=None):
     with tempfile.TemporaryFile() as err:
@@ -34,11 +35,11 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
     if target.exists() or target.is_symlink():raise FileExistsError('Refusing to overwrite sequence output')
     def media(key):return str(Path(assets[key]['path']).resolve())
     with tempfile.TemporaryDirectory(prefix='sequence-',dir=target.parent) as tmp:
-        tmp=Path(tmp);base=tmp/'base.mp4'
+        tmp=Path(tmp);base=tmp/'base.mov'
         prepared=None if caption_ass or 'analog_ritual' in state else quality.picture_copy_source(state,assets,width,height)
         copy_picture=prepared is not None
         if copy_picture:base=prepared;progress(65)
-        else:tl.render(state['base'],assets,base,width=width,height=height,check_cancel=cancel,progress=lambda n,t:progress(round(65*n/t)))
+        else:tl.render(state['base'],assets,base,width=width,height=height,check_cancel=cancel,progress=lambda n,t:progress(round(65*n/t)),internal_pcm=True)
         args=['-i',str(base)]; filters=['[0:v]setpts=PTS-STARTPTS[v0]','[0:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=N/SR/TB,apad,atrim=end_sample='+str(samples)+'[voice]'];video='v0';idx=1;audio=[];music=[];tracking=[];participants=[];editorial_layers=[]
         # Live participants are composited before explicitly allowed foreground labels.
         # Other picture effects cannot overlap a live layer; retain their relative order.
@@ -120,7 +121,7 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
             filters.append(f'[{video}]ass=filename=captions.ass[captioned]');video='captioned'
         if copy_picture:filters.pop(0)
         else:filters.append(f'[{video}]format=yuv420p,trim=end_frame={total},settb=1/30,setpts=N[vout]')
-        out=tmp/'result.mp4';graph=tmp/'graph.txt';graph.write_text(';'.join(filters),encoding='utf-8')
+        out=tmp/'mix.mov';graph=tmp/'graph.txt';graph.write_text(';'.join(filters),encoding='utf-8')
         # Only the final H.264 encode can be accelerated. Base decoding,
         # compositing and the audio mix remain on CPU. Reuse the app's real
         # encoder probe; an advertised codec is not a working GPU.
@@ -130,16 +131,17 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
         cpu_args=['-c:v','libx264','-crf','18','-preset','veryfast','-threads','2']
         def encode(codec):
             opts=cpu_args if codec=='libx264' else perf.encode_args(codec,'quality',width,height,2)
-            run([*args,'-filter_complex_threads','1',*edit.graph_file_args(str(graph)),'-map','[vout]','-map','[aout]',*opts,'-c:a','aac','-b:a','192k','-r','30','-fps_mode','cfr','-video_track_timescale','30000','-movie_timescale','48000','-movflags','+faststart',str(out)],cancel,**({'cwd':tmp} if caption_ass else {}))
+            run([*args,'-filter_complex_threads','1',*edit.graph_file_args(str(graph)),'-map','[vout]','-map','[aout]',*opts,'-c:a','pcm_f32le','-r','30','-fps_mode','cfr','-video_track_timescale','30000','-movie_timescale','48000','-movflags','+faststart',str(out)],cancel,**({'cwd':tmp} if caption_ass else {}))
         try:
             if copy_picture:
                 selected='copy'
-                run([*args,'-filter_complex_threads','1',*edit.graph_file_args(str(graph)),'-map','0:v:0','-map','[aout]','-c:v','copy','-c:a','aac','-b:a','192k','-video_track_timescale','30000','-movie_timescale','48000','-movflags','+faststart',str(out)],cancel)
+                run([*args,'-filter_complex_threads','1',*edit.graph_file_args(str(graph)),'-map','0:v:0','-map','[aout]','-c:v','copy','-c:a','pcm_f32le','-video_track_timescale','30000','-movie_timescale','48000','-movflags','+faststart',str(out)],cancel)
             else:encode(selected)
         except RuntimeError as exc:
             cancel()
             if selected in ('libx264','copy'):raise
             fallback=f'{selected} failed during sequence encoding; retried on CPU'
             out.unlink(missing_ok=True);selected='libx264';encode(selected)
-        cancel();review=quality.verify(out,total,width,height);seq.validate(state,assets);publish_staged(out,target);progress(100)
-        return {"encoder":selected,"fallback":fallback,"gpu_scope":"No picture re-encode" if copy_picture else "Final H.264 encoding only","review":review,"tracking":tracking,"participants":participants,"editorial":editorial_layers,**({"analog_ritual":analog_report} if analog_report else {})}
+        cancel();delivery=tmp/'result.mp4';headroom=deliver_headroom(out,delivery,total,run,cancel)
+        review=quality.verify(delivery,total,width,height);seq.validate(state,assets);publish_staged(delivery,target);progress(100)
+        return {"encoder":selected,"fallback":fallback,"gpu_scope":"No picture re-encode" if copy_picture else "Final H.264 encoding only","review":review,"headroom":headroom,"tracking":tracking,"participants":participants,"editorial":editorial_layers,**({"analog_ritual":analog_report} if analog_report else {})}

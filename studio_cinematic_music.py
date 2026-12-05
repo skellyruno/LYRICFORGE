@@ -236,7 +236,10 @@ def cutaway_actions(result,state,assets,*,quality_scan=None,finish=False):
         length=math.floor(float(a['duration'])*FPS+1e-7)
         lo,hi=a.get('approved_range',(0,length));hi=min(hi,length)
         if 0<=lo<hi:candidates.append((k,lo,hi))
-    measured={};evidence=[]
+    from studio_analog_direction import environment_match
+    analog_style=result.get('style')=='analog_ritual'
+    if analog_style:candidates.sort(key=lambda c:(not environment_match(assets[c[0]]),c[0]))
+    measured={};evidence=[];palette={}
     if quality_scan is not None:
         # Reuse the approved-range scanner, once per candidate, with a hard asset budget.
         max_shot=min(180,max((s['end']-s['start'] for s in result['shots']),default=0))
@@ -248,8 +251,13 @@ def cutaway_actions(result,state,assets,*,quality_scan=None,finish=False):
             valid=[(float(q),int(off)) for q,off in rows if math.isfinite(q) and .35<=q<=1 and type(off) is int and lo<=off<=hi-n]
             if valid:
                 q,off=max(valid,key=lambda row:(row[0],-row[1]));measured[k]=(q,off,n)
-    from studio_analog_direction import environment_match
-    analog_style=result.get('style')=='analog_ritual'
+    if analog_style and measured:
+        from studio_analog_palette import gallery,samples,compare
+        refs=gallery(state,assets)
+        if refs:
+            for k,(_,off,n) in measured.items():
+                value=compare(samples(assets[k],off,n),refs)
+                if value is not None:palette[k]=value
     for s in result['shots']:
         if len(actions)>=min(6,max(0,12-len(state['layers']))):break
         if s['review_lyric_split']:continue
@@ -259,8 +267,8 @@ def cutaway_actions(result,state,assets,*,quality_scan=None,finish=False):
         if quality_scan is not None:
             choices=[(k,measured[k][1],measured[k][1]+measured[k][2]) for k,lo,hi in choices if k in measured and measured[k][2]>=n]
         if not choices:continue
-        k,lo,hi=min(choices,key=lambda q:(-(measured[q[0]][0] if quality_scan is not None else 0.)-(.10 if analog_style and environment_match(assets[q[0]]) and s['framing'] in ('wide','detail') else 0.),q[2]-q[1]-n,q[0]));used.add(k)
-        if quality_scan is not None:evidence.append({'asset':k,'quality':measured[k][0],'offset':lo,'length':n,'at':a})
+        k,lo,hi=min(choices,key=lambda q:(-(measured[q[0]][0] if quality_scan is not None else 0.)-(.10*environment_match(assets[q[0]])+.12*palette.get(q[0],0.) if analog_style and s['framing'] in ('wide','detail') else 0.),q[2]-q[1]-n,q[0]));used.add(k)
+        if quality_scan is not None:evidence.append({'asset':k,'quality':measured[k][0],'offset':lo,'length':n,'at':a,**({'palette_similarity':palette[k]} if k in palette else {})})
         ident=next((f'production-{i}' for i in range(1,100) if f'production-{i}' not in ids),None)
         if ident is None:break
         ids.add(ident)
