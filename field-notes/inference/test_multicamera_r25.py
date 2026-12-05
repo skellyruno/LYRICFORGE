@@ -329,6 +329,21 @@ def test_multicamera_caption_workflow(tmp_path):
                             page.locator('#seqCampaignDirection').fill(config['direction'])
                             page.locator('#seqCampaignSeed').fill('35')
                             page.locator('#seqCampaignLimit').select_option('2')
+                            # Reference-first horror must never silently invent a missing location.
+                            # Preview before generation; these shots are genuinely unresolved.
+                            before_horror=page.request.get(endpoint+'/production-board').json()['board']
+                            page.locator('#seqCampaignProfile').select_option('rural_horror')
+                            page.locator('#seqCampaignReview').click()
+                            expect(page.locator('#seqCampaignStatus')).to_contain_text('0 queued')
+                            expect(page.locator('#seqCampaignJobs')).to_contain_text('Assign reference kinds: location')
+                            expect(page.locator('#seqCampaignRun')).to_be_disabled()
+                            assert page.request.get(endpoint+'/production-board').json()['board']==before_horror
+                            for width,name in [(1280,'wide'),(860,'compact')]:
+                                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
+                                panel=page.locator('#seqCampaignPanel')
+                                assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
+                                panel.screenshot(path=str(proof/f'r46-horror-{name}.png'))
+                            page.locator('#seqCampaignProfile').select_option('standard')
                             page.locator('#seqCampaignReview').click()
                             expect(page.locator('#seqCampaignStatus')).to_contain_text('2 queued')
                             expect(page.locator('#seqCampaignRun')).to_be_enabled()
@@ -383,20 +398,6 @@ def test_multicamera_caption_workflow(tmp_path):
                             assert recovered['revision']==rev+2 and recovered['shots']==after_campaign['shots']
                             assert page.request.get(endpoint).json()['state']==timeline_before
                             (proof/'r37-recovery-plan.json').write_text(json.dumps(rp,indent=2),encoding='utf-8')
-                            # Reference-first horror must never silently invent a missing location.
-                            # Preview only; preserve the previously registered standard campaign.
-                            page.locator('#seqCampaignProfile').select_option('rural_horror')
-                            page.locator('#seqCampaignReview').click()
-                            expect(page.locator('#seqCampaignStatus')).to_contain_text('0 queued')
-                            expect(page.locator('#seqCampaignJobs')).to_contain_text('Assign reference kinds: location')
-                            expect(page.locator('#seqCampaignRun')).to_be_disabled()
-                            assert page.request.get(endpoint+'/production-board').json()['board']==recovered
-                            for width,name in [(1280,'wide'),(860,'compact')]:
-                                page.set_viewport_size({'width':width,'height':900 if width==1280 else 720})
-                                panel=page.locator('#seqCampaignPanel')
-                                assert panel.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
-                                panel.screenshot(path=str(proof/f'r46-horror-{name}.png'))
-                            page.locator('#seqCampaignProfile').select_option('standard')
                             # Exercise the real portrait editor/provider/registry with a
                             # synthetic 25fps test-pattern response, not neural inference.
                             spec=importlib.util.spec_from_file_location('portrait_fixture',Path('tests/test_talkinghead_r41.py').resolve())
