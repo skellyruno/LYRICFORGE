@@ -1,0 +1,11 @@
+# R50 — release regression repair and production validation
+
+R49 exact head: five workflows passed, cinematic integration 181 passed / 2 failed / 1 skipped; Linux full app 964 passed / 10 failed / 44 skipped; Windows source app 964 passed / 11 failed / 43 skipped. Both application suites progressed beyond JavaScript and Python collection. Installer still not built.
+
+R50 addresses the actual failures: constrain OpenCV 4.x and pass explicit calibration column vectors; ensure every page script is checked; update old direct music-video invocation fixtures to the current API defaults; update packaging assertion for required FFprobe; run optional VTK/emblem geometry tests in the mandatory cinematic job rather than a runtime without those dependencies. Include optional emblem scripts in the packaged payload, with external runtime remaining operator-managed. Windows scratch-match failure is addressed with four-phase matching, retaining score/margin and split-window/drift safeguards; Windows confirmation required.
+
+Actual R49 wide/compact browser screenshots were retrieved and inspected. Board framing is improved. White camera/creative-direction inputs are now styled to match the dark editor, and the browser proof asserts the corrected colors. New screenshots must be inspected.
+
+Linux no-replace renameat2 removes hard-link dependence where supported, with safe fallback (fail closed if neither atomic primitive works). Eight-writer race and symlink preservation tested. Sequence, Blender and emblem publication now use the same no-clobber helper. Blender checks contiguous frames, enables Cycles denoising and raises the authored sample cap to 32 (may take longer); CI exercises an actual low-sample 720p Cycles fixture. New XML round-trip comparator detects changes in edit ranges, tracks and filenames; tested against the actual exported R48 240-frame/3-clip XML compared to itself and synthetic edits. No professional editor import was performed.
+
+Local focused suite 17/17 passed before integration; exact new helper/test hashes must match. No configured local ComfyUI, DINO weights, Blender or physical GPU. No claim of real neural generation, semantic character identity or sustained physical GPU UHD; no full-application or native Windows UI approval. Quick4 archive still unrecovered. No main merge.

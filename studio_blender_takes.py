@@ -14,6 +14,7 @@ import time
 import uuid
 from functools import lru_cache
 from studio_media_probe import canonical_pts
+from studio_atomic_publish import publish_staged
 
 ID=re.compile(r'blender-[a-f0-9]{16}')
 TEMPLATE=re.compile(r'[a-z0-9][a-z0-9_-]{0,39}')
@@ -41,7 +42,8 @@ if int(w)<=640:
 else:
     scene.render.engine='CYCLES'
     scene.cycles.device='CPU'
-    scene.cycles.samples=min(8,max(1,scene.cycles.samples))
+    scene.cycles.samples=min(32,max(1,scene.cycles.samples))
+    scene.cycles.use_denoising=True
     scene.cycles.seed=int(seed)
 scene.render.fps=30
 scene.render.fps_base=1
@@ -126,19 +128,22 @@ def render(template,framing,n,fmt,seed,target,*,variant=1,cancel=lambda:None,pro
     exe,templates=configured()
     if template not in templates or not exe:raise ValueError('Choose an installed trusted Blender template')
     if framing not in ('wide','medium','close','detail') or type(n) is not int or not 24<=n<=180 or fmt not in FORMATS or type(seed) is not int or not 0<=seed<=999999 or type(variant) is not int or not 1<=variant<=3:raise ValueError('Invalid Blender shot settings')
-    src=templates[template];version=digest(src);w,h=FORMATS[fmt];target=Path(target).resolve()
+    src=templates[template];version=digest(src);w,h=FORMATS[fmt];target=Path(target).absolute()
+    if target.exists() or target.is_symlink():raise FileExistsError('Refusing to overwrite a Blender take')
     with tempfile.TemporaryDirectory(prefix='blender-take-',dir=target.parent) as td:
         root=Path(td);script=root/'render.py';script.write_text(SCRIPT,encoding='utf-8');frames=root/'frames';frames.mkdir()
         def count():progress(min(90,round(90*len(list(frames.glob('frame-*.png')))/n)))
         run([exe,'--background','--disable-autoexec','-t','2',src,'--python-exit-code','1','--python',script,'--',frames,framing,n,w,h,seed,variant],cancel,1800,count)
         images=sorted(frames.glob('frame-*.png'))
-        if len(images)!=n or any(p.is_symlink() or p.stat().st_size==0 for p in images):raise ValueError('Blender did not render the complete shot')
+        if len(images)!=n or any(p.is_symlink() or p.stat().st_size==0 or not re.fullmatch(r'frame-\d{4}\.png',p.name) for p in images):raise ValueError('Blender did not render the complete shot')
+        numbers=[int(p.stem.split('-')[-1]) for p in images]
+        if numbers!=list(range(numbers[0],numbers[0]+n)):raise ValueError('Blender returned a discontinuous frame sequence')
         if digest(src)!=version:raise ValueError('Blender template changed during render')
         # Rename to exact zero-based clock, independent of the template start frame.
         for i,p in enumerate(images):p.rename(root/f'image-{i:04d}.png')
         output=root/'take.mp4'
         run(['ffmpeg','-v','error','-nostdin','-y','-framerate','30','-start_number','0','-i',root/'image-%04d.png','-an','-c:v','libx264','-pix_fmt','yuv420p','-threads','2','-crf','18','-frames:v',n,'-video_track_timescale','30000',output],cancel,120)
-        check(output,n,w,h);cancel();os.replace(output,target);progress(100)
+        check(output,n,w,h);cancel();publish_staged(output,target);progress(100)
     return {'template':template,'template_sha256':version,'framing':framing,'frames':n,'width':w,'height':h,'seed':seed,'variant':variant,'engine':'workbench' if fmt=='preview' else 'cycles-cpu'}
 
 

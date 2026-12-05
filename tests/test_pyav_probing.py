@@ -39,11 +39,13 @@ def test_reject_invalid_media_without_using_ffprobe(tmp_path):
         server.video_stream_width(invalid)
 
 
-def test_portable_build_excludes_ffprobe_but_retains_ffmpeg_and_av():
+def test_portable_build_includes_exact_clock_probe_and_retains_ffmpeg_and_av():
     workflow = (Path(__file__).resolve().parents[1] /
                 ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
     assert '--add-binary "vendor/ffmpeg/ffmpeg.exe;tools"' in workflow
-    assert '--add-binary "vendor/ffmpeg/ffprobe.exe;tools"' not in workflow
+    assert '--add-binary "vendor/ffmpeg/ffprobe.exe;tools"' in workflow
+    assert '--add-binary "vendor/ffmpeg/skell-scene-renderer.exe;tools"' in workflow
+    assert '--add-data "cinematic_scenes;cinematic_scenes"' in workflow
     assert "--collect-all av" in workflow
     launcher = (Path(__file__).resolve().parents[1] / "desktop_launcher.py").read_text()
     assert 'server.media_duration(root / "check.mp4")' in launcher

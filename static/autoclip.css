@@ -318,3 +318,8 @@ select.further{background:#1b221d;border:1px solid #303c32;color:#cdd9ce;border-
 .production-board .board-direction-evidence{margin:6px 0;padding:9px 10px;background:#15241a;border:1px solid #365543;border-radius:6px;color:#d8ebdd;font-size:12px;line-height:1.55;overflow-wrap:anywhere;min-width:0}
 .production-board .board-direction-evidence strong{display:block;color:#e6f6eb;margin-bottom:4px}
 .production-board .board-direction-evidence p{margin:5px 0 0;color:#b8d3bf}
+
+/* R50: keep previously unstyled sequence inputs in the approved dark editor palette. */
+#sequencePanel :is(#seqCamKeys,#seqFxKeys,#seqIntent){box-sizing:border-box;width:100%;min-width:0;border:1px solid #344237;border-radius:7px;background:#19221d;color:#e2eee4;padding:8px 10px;font:inherit;line-height:1.4;color-scheme:dark}
+#sequencePanel :is(#seqCamKeys,#seqFxKeys,#seqIntent)::placeholder{color:#9fb0a3}
+#sequencePanel :is(#seqCamKeys,#seqFxKeys,#seqIntent):focus-visible{outline:2px solid #9aef85;outline-offset:2px}

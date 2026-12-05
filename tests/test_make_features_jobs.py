@@ -55,7 +55,12 @@ def data(tmp_path, monkeypatch):
 
 def post_mv(**kw):
     args = dict(song=None, footage=[], intensity="medium", aspect="landscape", resolution="720p", title="", artist="",
-                watermark=False, endcard=False)
+                watermark=False, endcard=False, direction='original', direction_secondary='original',
+                direction_blend=0, camera='auto', grade='auto', accents='auto', timing='grid',
+                opening_direction='auto', ending_direction='auto', emblem_opening='off',
+                emblem_accents='off', emblem_ending='off', emblem_ink='white', emblem_size='medium',
+                performance_mode='off', source_clock='montage', emblem_assets=None, emblem_hex='',
+                lowlight='follow', audio_copy=False, ending_hold=0, emblem_ending_seconds=1.2, lyrics_lrc='')
     args.update(kw)
     return asyncio.run(server.create_music_video(**args))
 

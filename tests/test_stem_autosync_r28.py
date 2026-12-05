@@ -46,7 +46,8 @@ def test_repeat_occurrences_and_drift(tmp_path):
         state={'layers':[{'id':'score','kind':'music','asset':key,'at':0,'offset':0,'length':round(len(x)/sr*30),'gain':1}]}
         return s.suggest(state,a,'score',list(cams))['results']
     long=match('long',x,{'long-camera':camera('long-camera',np.r_[np.zeros(round(delay*sr)),x,np.zeros(round((15-delay)*sr))])})
-    assert abs(long[0]['offset']-round(delay*30))<=1
+    assert long[0]['offset'] is not None,long
+    assert abs(long[0]['offset']-round(delay*30))<=1,long
     y=signal(8);repeat=np.r_[np.zeros(sr),y,np.zeros(sr),y,np.zeros(sr)]
     drift=np.interp(np.arange(round(len(y)*1.02))/1.02,np.arange(len(y)),y)
     hard=match('short',y,{'repeat':camera('repeat',repeat),'drift':camera('drift',np.r_[np.zeros(sr),drift,np.zeros(2*sr)])})

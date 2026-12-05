@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 import studio_blender_takes as takes
+from studio_atomic_publish import publish_staged
 
 FORMATS={'preview':(640,360),'720p':(1280,720),'1080p':(1920,1080)}
 MOTIONS=('orbit','locked','push')
@@ -33,5 +34,5 @@ def render(framing,n,fmt,motion,finish,target,*,cancel=lambda:None,progress=lamb
         takes.run([exe,script,art,folder,'--width',w,'--height',h,'--frames',n,'--motion',motion,'--finish',finish,'--framing',framing],cancel,600)
         output=folder/'Emblem-Stage.mp4';takes.check(output,n,w,h)
         if [takes.digest(p) for p in (script,art,ROOT/'studio_emblem_mesh.py')]!=versions:raise ValueError('Emblem source changed during render')
-        cancel();progress(95);os.link(output,target)
+        cancel();progress(95);publish_staged(output,target)
     return {'template':'builtin-emblem-stage','frames':n,'width':w,'height':h,'motion':motion,'finish':finish,'framing':framing,'engine':'vtk-egl','stage_sha256':versions[0],'artwork_sha256':versions[1],'mesh_sha256':versions[2]}

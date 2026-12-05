@@ -60,6 +60,9 @@ jobs:
         shell: pwsh
         run: |
           node --check static/app.js
+          node --check static/scene-participant.js
+          node --check static/cinematic-lab.js
+          node --check static/cinematic-stage.js
           node --check static/autoclip.js
           node --check static/make.js
           node --check static/quick-create.js
@@ -133,6 +136,9 @@ jobs:
       - name: Validate editor JavaScript syntax
         run: |
           node --check static/app.js
+          node --check static/scene-participant.js
+          node --check static/cinematic-lab.js
+          node --check static/cinematic-stage.js
           node --check static/autoclip.js
           node --check static/make.js
           node --check static/quick-create.js
@@ -166,6 +172,8 @@ jobs:
             --add-data "cinematic_scenes;cinematic_scenes" `
             --add-data "studio_stage_scene.py;." `
             --add-data "studio_sentinel.py;." `
+            --add-data "render_emblem_stage.py;." `
+            --add-data "studio_emblem_mesh.py;." `
             --hidden-import clr `
             --hidden-import webview `
             --collect-all webview `

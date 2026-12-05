@@ -451,6 +451,8 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             page.locator('#seqBoardPanel > summary').evaluate("(e)=>e.scrollIntoView({block:'start',behavior:'instant'})")
             page.screenshot(path=str(proof/'r24-production-board-wide.png'))
             page.locator('#seqBoardAssemble').evaluate("(e)=>e.scrollIntoView({block:'center',behavior:'instant'})")
+            for field in ('#seqCamKeys','#seqIntent'):
+                assert page.locator(field).evaluate("e=>getComputedStyle(e).backgroundColor")=='rgb(25, 34, 29)'
             page.screenshot(path=str(proof/'r24-production-board-wide-actions.png'))
             assert page.locator('#seqBoardPanel').evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
             page.set_viewport_size({'width':860,'height':720})

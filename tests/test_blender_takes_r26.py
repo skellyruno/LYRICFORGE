@@ -34,3 +34,13 @@ def test_real_blender_take(tmp_path,monkeypatch):
     assert r2['template_sha256']==r['template_sha256'] and r2['variant']==2
     first=subprocess.check_output(['ffmpeg','-v','error','-i',str(other),'-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-threads','1','-'])
     assert first!=a and len(first)==len(a)
+    with pytest.raises(FileExistsError):b.render('stage','wide',24,'preview',1,output)
+    # Actual Cycles render of the same authored animated scene; deliberately
+    # one-sample fixture with denoising to keep CI bounded, not a quality benchmark.
+    cycles=tmp_path/'cycles.mp4';r3=b.render('stage','wide',24,'720p',1,cycles)
+    assert r3['engine']=='cycles-cpu' and r3['template_sha256']==r['template_sha256']
+    b.check(cycles,24,1280,720)
+    if os.environ.get('SCENE_PROOF_DIR'):
+        import shutil
+        proof=Path(os.environ['SCENE_PROOF_DIR']);proof.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(cycles,proof/'r50-blender-cycles-720p.mp4')

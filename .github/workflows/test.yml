@@ -27,6 +27,9 @@ jobs:
       - name: Validate editor JavaScript syntax
         run: |
           node --check static/app.js
+          node --check static/scene-participant.js
+          node --check static/cinematic-lab.js
+          node --check static/cinematic-stage.js
           node --check static/autoclip.js
           node --check static/make.js
           node --check static/quick-create.js
@@ -34,6 +37,9 @@ jobs:
       - name: Test editor startup and UI actions
         run: |
           node --check static/app.js
+          node --check static/scene-participant.js
+          node --check static/cinematic-lab.js
+          node --check static/cinematic-stage.js
           node --check static/autoclip.js
           node --check static/make.js
           node --check static/quick-create.js

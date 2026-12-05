@@ -3,3 +3,6 @@
 # Restore the exact 1.45.3 dependency from the all-green R37 run;
 # remove only after testing a compatible upstream FastAPI/telemetry update.
 opentelemetry-api==1.45.3
+
+# R50: OpenCV 5.1 stereoRectify regressed the existing calibrated-depth suite.
+opencv-python-headless>=4.10,<5

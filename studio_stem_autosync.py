@@ -32,6 +32,21 @@ def unambiguous(reference,query,candidate):
     return math.isfinite(best) and math.isfinite(runner) and best-runner>=.12
 
 
+def align_multiphase(reference, query):
+    # Preserve the existing score, margin and split-window requirements while
+    # searching four feature phases. AAC/resampler phase varies by platform.
+    candidates=[]
+    for shift in range(0,alignment.HOP,alignment.HOP//4):
+        c=alignment.align(alignment.features(reference[shift:]),query)
+        if c is not None:
+            c={**c,'offset':c['offset']+shift/alignment.RATE}
+            candidates.append(c)
+    if not candidates:return None
+    best=max(candidates,key=lambda c:(c['score'],c['margin']))
+    if any(abs(c['offset']-best['offset'])>.32 for c in candidates):return None
+    return best if unambiguous(reference,query,best) else None
+
+
 def suggest(state,assets,mix_layer,cameras,*,cancel=lambda:None,progress=lambda n:None):
     tracks=[x for x in state['layers'] if x['id']==mix_layer and x['kind'] in ('music','stem') and x['gain']>0]
     if len(tracks)!=1:raise ValueError('Choose an audible reference mix')
@@ -52,8 +67,8 @@ def suggest(state,assets,mix_layer,cameras,*,cancel=lambda:None,progress=lambda 
             total=math.floor(clock*30+1e-7);lo,hi=cam.get('approved_range',(0,total));hi=min(hi,total)
             if not 0<=lo<hi or hi-lo<n:raise ValueError('Camera lacks approved full mix coverage')
             reference=decode(cam,lo,hi-lo)
-            candidate=alignment.align(alignment.features(reference),query)
-            if candidate is None or not unambiguous(reference,query,candidate):raise ValueError('Scratch match ambiguous or weak')
+            candidate=align_multiphase(reference,query)
+            if candidate is None:raise ValueError('Scratch match ambiguous or weak')
             offset=lo+round(candidate['offset']*30)
             if offset<lo or offset+n>hi:raise ValueError('Aligned excerpt exceeds camera range')
             check_range(assets,key,'has_video',offset,n)

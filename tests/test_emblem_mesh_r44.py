@@ -1,7 +1,10 @@
+import os
 import numpy as np
 from PIL import Image,ImageDraw
 import pytest
 import studio_emblem_mesh as e
+
+pytestmark=pytest.mark.skipif(os.environ.get('SKELL_REQUIRE_EMBLEM')!='1',reason='Optional VTK/mesh runtime exercised in dedicated cinematic CI')
 
 
 def artwork(tmp_path):

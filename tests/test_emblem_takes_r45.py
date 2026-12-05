@@ -1,3 +1,4 @@
+import os
 import sys
 import numpy as np
 import subprocess
@@ -19,6 +20,7 @@ def test_optional_provider_and_guards(tmp_path,monkeypatch):
     assert not (tmp_path/'x.mp4').exists()
 
 
+@pytest.mark.skipif(os.environ.get('SKELL_REQUIRE_EMBLEM')!='1',reason='Optional VTK runtime exercised in dedicated cinematic CI')
 def test_real_emblem_take_and_registry(tmp_path,monkeypatch):
     monkeypatch.setenv('SKELL_EMBLEM_PYTHON',sys.executable)
     out=tmp_path/'actual.mp4';progress=[]

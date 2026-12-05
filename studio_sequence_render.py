@@ -11,6 +11,7 @@ import studio_mv_live_participant as live
 import studio_mv_live_editorial as editorial
 import studio_cinematic_layers as cine
 import studio_cinematic_effects as effects
+from studio_atomic_publish import publish_staged
 
 def run(args, cancel, timeout=1800, *, cwd=None):
     with tempfile.TemporaryFile() as err:
@@ -28,7 +29,8 @@ def run(args, cancel, timeout=1800, *, cwd=None):
 
 def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progress=lambda n:None,encoder="cpu",caption_ass=None):
     seq.validate(state,assets);total=state['base']['frames'];seconds=total/30; samples=total*1600
-    target=Path(target).resolve()
+    target=Path(target).absolute()
+    if target.exists() or target.is_symlink():raise FileExistsError('Refusing to overwrite sequence output')
     def media(key):return str(Path(assets[key]['path']).resolve())
     with tempfile.TemporaryDirectory(prefix='sequence-',dir=target.parent) as tmp:
         tmp=Path(tmp);base=tmp/'base.mp4'
@@ -135,5 +137,5 @@ def render(state,assets,target,*,width=1280,height=720,cancel=lambda:None,progre
             if selected in ('libx264','copy'):raise
             fallback=f'{selected} failed during sequence encoding; retried on CPU'
             out.unlink(missing_ok=True);selected='libx264';encode(selected)
-        cancel();review=quality.verify(out,total,width,height);seq.validate(state,assets);os.replace(out,target);progress(100)
+        cancel();review=quality.verify(out,total,width,height);seq.validate(state,assets);publish_staged(out,target);progress(100)
         return {"encoder":selected,"fallback":fallback,"gpu_scope":"No picture re-encode" if copy_picture else "Final H.264 encoding only","review":review,"tracking":tracking,"participants":participants,"editorial":editorial_layers}
