@@ -18,7 +18,12 @@ for (const needed of ['autoRunBtn', 'autopilotFromReview', 'openClipStudio', 'cl
 function makeNode(tag = 'div') {
   const classes = new Set(); const listeners = {};
   const node = {
-    tagName: tag.toUpperCase(), children: [], attrs: {}, style: {}, _text: '', value: '', checked: false, disabled: false, files: [],
+    tagName: tag.toUpperCase(), children: [], attrs: {}, dataset: {}, style: {}, _text: '', value: '', checked: false, disabled: false, hidden: false, files: [],
+    pause() {}, load() {},
+    removeAttribute(k) { delete node.attrs[k]; if(k === 'src') node.src = ''; },
+    get options() { return node.children; },
+    querySelectorAll(selector) { const predicates=selector.split(',').map(s=>s.trim()); return find(node, c=>c!==node && predicates.some(s=>s.startsWith('.') ? c.classList?.contains(s.slice(1)) : s==='input:checked' ? c.tagName==='INPUT'&&c.checked : c.tagName===s.toUpperCase())); },
+    querySelector(selector) { return node.querySelectorAll(selector)[0] || null; },
     classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c),
       toggle: (c, on = !classes.has(c)) => { on ? classes.add(c) : classes.delete(c); return on; } },
     addEventListener(t, fn) { (listeners[t] ??= []).push(fn); }, removeEventListener() {},
@@ -30,7 +35,7 @@ function makeNode(tag = 'div') {
     scrollIntoView() {},
     get textContent() { return node._text + node.children.map((c) => c.textContent ?? c._text ?? '').join(''); },
     set textContent(v) { node._text = String(v); node.children = []; },
-    get className() { return [...classes].join(' '); }, set className(v) { String(v).split(' ').forEach((c) => c && classes.add(c)); },
+    get className() { return [...classes].join(' '); }, set className(v) { classes.clear(); String(v).split(' ').forEach((c) => c && classes.add(c)); },
   };
   return node;
 }
@@ -160,8 +165,8 @@ const context = {
   setTimeout: (fn, ms) => { if (ms >= 3000) { parkedTimers.push(fn); return 0; } fn(); return 0; }, clearTimeout() {},
   navigator: { clipboard: { writeText: async () => {} } }, fetch: fakeFetch,
   localStorage: { _m: new Map(), getItem(k) { return this._m.has(k) ? this._m.get(k) : null; }, setItem(k, v) { this._m.set(k, String(v)); } },
-  Object, Array, String, Number, Date: FakeDate,
-  document: { getElementById: (id) => byId.get(id) ?? null, createElement: makeNode, addEventListener: (t, fn) => keyListeners.push([t, fn]) },
+  Object, Array, String, Number, Date: FakeDate, Option: function(text,value){const n=makeNode('option');n.textContent=text;n.value=String(value);return n;},
+  document: { getElementById: (id) => byId.get(id) ?? null, createElement: makeNode, createTextNode: (text)=>({_text:String(text),children:[]}), addEventListener: (t, fn) => keyListeners.push([t, fn]) },
 };
 context.window = context;
 context.window.SkellyBridge = bridge;
@@ -179,7 +184,7 @@ assert.match(byId.get('clipLimitNote').textContent, /2048 MB/);
 
 byId.get('clipFile').fire('change', { target: { files: [{ name: 'talk.mp4' }], value: '' } }); await settle();
 assert.ok(calls.some((c) => c.path === '/api/clip-sources' && c.method === 'POST'), 'uploaded');
-assert.ok(!byId.get('clipReadyStep').classList.contains('hidden'), 'reached ready step');
+assert.ok(!byId.get('clipReadyStep').classList.contains('hidden'), 'reached ready step; diagnostics: '+JSON.stringify(toasts));
 const cards = byId.get('clipCards').children;
 assert.equal(cards.length, 4, 'one card per suggestion');
 const titles = find(byId.get('clipCards'), (n) => n.attrs?.['aria-label'] === 'Title').map((n) => n.value);

@@ -270,11 +270,11 @@ async function renderPickedShorts() {
 }
 
 /* ---------- Clip Studio: long video to Shorts ---------- */
-const studio = { id: null, timer: null, busy: false, cards: [], caps: null, oneClick: false, selected: null, autoPending: false };
+const studio = { id: null, timer: null, busy: false, cards: [], caps: null, oneClick: false, selected: null, autoPending: false, openEpoch: 0, uploading: false };
 function setStep(name) {
   for (const step of ['clipUploadStep', 'clipProgressStep', 'clipReadyStep']) $(step).classList.toggle('hidden', step !== name);
 }
-function closeStudio() { if(studio.autoPending||studio.busy){toast('Finish or cancel the current edit before leaving.',true);return false;} clearTimeout(watch.timer); clearTimeout(studio.timer); studio.timer = null; $('clipStudio').classList.add('hidden'); return true; }
+function closeStudio() { if(studio.autoPending||studio.busy){toast('Finish or cancel the current edit before leaving.',true);return false;} clearTimeout(watch.timer); clearTimeout(studio.timer); studio.timer = null; ++studio.openEpoch; studio.uploading=false; $('clipStudio').classList.add('hidden'); return true; }
 async function loadCaps() {
   if (studio.caps) return studio.caps;
   try { studio.caps = await api('/api/clips/capabilities'); } catch (e) { studio.caps = {}; }
@@ -300,6 +300,7 @@ function paintClipLangs() {
 }
 async function openStudio(id,oneClick=false) {
   if(studio.autoPending||studio.busy)return;
+  const epoch=++studio.openEpoch;clearTimeout(studio.timer);studio.timer=null;studio.uploading=false;studio.id=id||null;
   studio.oneClick=oneClick;studio.selected=null;clearSuggestion();$('aeInstruction').value='';
   $('clipStudio').classList.toggle('one-click-edit',oneClick);
   $('clipUploadHelp').textContent=oneClick?'Automatically analyzes and edits your video. Creates a new export; the original stays unchanged.':'Clips are chosen from the transcript, loudness and scene changes. You approve every clip before anything is exported.';
@@ -311,26 +312,32 @@ async function openStudio(id,oneClick=false) {
   $('autoEditResults').replaceChildren();$('autoEditStatus').classList.add('hidden');
   $('clipStudio').classList.remove('hidden');
   await loadCaps();
+  if(epoch!==studio.openEpoch)return;
   if (studio.caps.watch) refreshWatch();
   refreshPresets();
   if (id) { studio.id = id; attach(); } else { studio.id = null; setStep('clipUploadStep'); }
 }
 async function uploadSource(file) {
-  if (!file) return;
+  if (!file || studio.uploading) return;
+  const epoch=studio.openEpoch;studio.uploading=true;
   setStep('clipProgressStep'); $('clipProgressTitle').textContent = 'Uploading ' + file.name; $('clipMeter').style.width = '4%';
   const form = new FormData();
   form.append('file', file); form.append('language', $('clipLanguage').value);
   form.append('keep_fillers', $('clipKeepFillers') && $('clipKeepFillers').checked ? 'true' : 'false');
   form.append('recognition', $('clipRecognition').value); form.append('use_ai', $('clipUseAi').checked ? 'true' : 'false');
-  try { const made = await api('/api/clip-sources', { method: 'POST', body: form }); studio.id = made.id; attach(); }
-  catch (e) { studio.autoPending=false;toast(e.message, true); setStep('clipUploadStep'); }
+  try { const made = await api('/api/clip-sources', { method: 'POST', body: form }); if(epoch!==studio.openEpoch)return;studio.id = made.id; attach(epoch); }
+  catch (e) { if(epoch===studio.openEpoch){studio.autoPending=false;toast(e.message, true); setStep('clipUploadStep');} }
+  finally{if(epoch===studio.openEpoch)studio.uploading=false;}
 }
-async function attach() {
+async function attach(epoch=studio.openEpoch) {
+  if(epoch!==studio.openEpoch)return;
   clearTimeout(studio.timer);
   const id = studio.id; if (!id) return;
+  let project;
+  try { project=await api('/api/projects/' + id); }
+  catch(e){if(epoch===studio.openEpoch&&studio.id===id){toast(e.message,true);studio.timer=setTimeout(()=>attach(epoch),4000);}return;}
+  if(epoch!==studio.openEpoch||studio.id!==id)return;
   try {
-    const project = await api('/api/projects/' + id);
-    if (studio.id !== id) return;
     $('clipStudioTitle').textContent = project.title || 'Long video to Shorts';
     if (project.status === 'ready') { showReady(project); if(studio.autoPending){studio.autoPending=false;applyAutoEdit({trim_silence:true,loudness:true,captions:true,zoom:'subtle',shorts:0,voice_cleanup:'light',fillers:'off'});await runAutoEdit();} return; }
     if (project.status === 'failed') { studio.autoPending=false;setStep('clipUploadStep'); toast(project.clip_error || 'Could not analyze this video.', true); return; }
@@ -339,8 +346,8 @@ async function attach() {
     $('clipProgressTitle').textContent = analyzing ? 'Finding the best moments…' : 'Transcribing speech…';
     $('clipMeter').style.width = (analyzing ? 96 : Math.max(4, Number(project.transcription_progress) || 4)) + '%';
     $('clipProgressNote').textContent = analyzing ? 'Scoring transcript, loudness and scene changes.' : 'Progress measures analyzed audio, not time remaining.';
-    studio.timer = setTimeout(attach, 1500);
-  } catch (e) { toast(e.message, true); studio.timer = setTimeout(attach, 4000); }
+    studio.timer = setTimeout(()=>attach(epoch), 1500);
+  } catch (e) { studio.autoPending=false; $('clipProgressTitle').textContent='Could not display this project. Reopen it to retry.'; toast(e.message,true); }
 }
 function clipCard(clip, index) {
   const src = '/api/projects/' + studio.id + '/source';
@@ -1372,7 +1379,9 @@ function seqBoardSync(){
  for(const k of ['seqBoardConceptSave','seqBoardRefAdd','seqBoardConcept','seqBoardName','seqBoardKind','seqBoardAsset','seqBoardOffset','seqBoardShot'])$(k).disabled=!current;
  for(const k of ['seqBoardAssign','seqBoardTakeAdd'])$(k).disabled=!current||!shot;
  $('seqBoardPlace').disabled=!current||!shot?.selected||!!seqBoard?.data.review.issues.length;
- $('seqBoardAssemble').disabled=!current||!seqBoard?.data.review.selected_count||!!seqBoard?.data.review.issues.length;
+ const direction=seqBoard?.data.review.direction;
+ $('seqBoardAccept').disabled=!current||!direction?.suggestions?.length||!!seqBoard?.data.review.issues.length;
+ $('seqBoardAssemble').disabled=!current||!direction?.shots.some(s=>s.status==='selected')||!!seqBoard?.data.review.issues.length;
  seqBlenderSync(current,shot);seqComfySync(current,shot);seqPortraitSync(current,shot);seqEmblemSync(current,shot);seqScoutSync(current,shot);seqCompareSync(current,shot);seqCampaignSync(current);
 }
 function seqBoardRender(){
@@ -1419,7 +1428,8 @@ on('seqBoardShot','change',seqBoardRenderShot);
 on('seqBoardAssign','click',()=>{const s=seqBoardShot();if(s)seqBoardRequest({op:'assign',shot:s.id,references:[...$('seqBoardAssignments').querySelectorAll('input:checked')].map(x=>x.value)});});
 on('seqBoardTakeAdd','click',()=>{const s=seqBoardShot();if(s)seqBoardRequest({op:'take',shot:s.id,asset:$('seqBoardAsset').value,offset:seqFrame('seqBoardOffset')});});
 on('seqBoardPlace','click',()=>{const s=seqBoardShot();if(s)seqBoardRequest({op:'place',shots:[s.id]});});
-on('seqBoardAssemble','click',()=>{if(!seqBoardCurrent()||seqBusy)return;const shots=seqBoard.data.board.shots.filter(s=>s.selected).map(s=>s.id);if(shots.length&&confirm('Assemble '+shots.length+' selected shots into untouched base picture? Original audio and independent layers stay unchanged. Undo is available.'))seqBoardRequest({op:'assemble',shots});});
+on('seqBoardAccept','click',()=>{if(!seqBoardCurrent()||seqBusy)return;const suggestions=seqBoard.data.review.direction?.suggestions||[];if(suggestions.length&&confirm('Accept '+suggestions.length+' measured suggestions? Existing selections stay unchanged. Review appearance before export.'))seqBoardRequest({op:'accept_suggestions',suggestions});});
+on('seqBoardAssemble','click',()=>{if(!seqBoardCurrent()||seqBusy)return;const rows=seqBoard.data.review.direction?.shots||[],eligible=rows.filter(s=>s.status==='selected'),shots=eligible.map(s=>s.shot),warning=eligible.some(s=>s.reference_status==='mismatch')?' Some selected takes have changed reference assignments. Review appearance before proceeding.':'';if(shots.length&&confirm('Assemble '+shots.length+' selected shots into untouched base picture? '+(rows.length-shots.length)+' other shots remain unchanged. Original audio and independent layers stay unchanged. Undo is available.'+warning))seqBoardRequest({op:'assemble',shots});});
 function seqCameraPreset(mode){const start=seqFrame('seqOffset'),end=start+seqFrame('seqLength')-1;if(start<0||end<=start){$('seqStatus').textContent='Choose a visual clip of at least two frames.';return;}const a={frame:start,zoom:mode==='pull'||mode==='slide'?1.20:1,x:mode==='slide'?.42:.5,y:.5,ease:'smooth'},b={frame:end,zoom:mode==='pull'?1:1.20,x:mode==='slide'?.58:.5,y:.5,ease:'smooth'};$('seqCamKeys').value=JSON.stringify([a,b]);}
 on('seqCueReview','click',seqCueReview);on('seqCamPush','click',()=>seqCameraPreset('push'));on('seqCamPull','click',()=>seqCameraPreset('pull'));on('seqCamSlide','click',()=>seqCameraPreset('slide'));on('seqCamClear','click',()=>{$('seqCamKeys').value='';});
 on('seqFootageUpload','click',seqUploadFootage);on('seqMusicUpload','click',seqUploadMusic);on('seqCut','change',seqCutChange);on('seqRefresh','click',seqLoad);on('seqUndo','click',()=>seqMutate({op:'undo'}));on('seqRedo','click',()=>seqMutate({op:'redo'}));on('seqReset','click',()=>{if(confirm('Reset saved sequence to original? Undo remains available.'))seqMutate({op:'reset'});});on('seqSetBase','click',seqPreviewRipple);on('seqKind','change',seqAssetChoices);on('seqEditorialMode','change',seqEditorialModeChange);on('seqCancelEdit','click',seqStopEdit);on('seqPut','click',()=>{const kind=$('seqKind').value,fade=seqFrame('seqFade'),x={id:seqEditId||'clip-'+crypto.randomUUID().replaceAll('-',''),kind,at:seqFrame('seqAt'),length:seqFrame('seqLength'),offset:seqFrame('seqOffset'),asset:$('seqAsset').value,effect:$('seqAsset').value,fade:0,fade_in:fade,fade_out:seqFrame('seqFadeOut'),gain:Number($('seqGain').value),duck:$('seqDuck').checked};if(kind==='tracked'){const format=$('seqFormat').value;Object.assign(x,{region:['seqTrackX','seqTrackY','seqTrackW','seqTrackH'].map(id=>Number($(id).value)),style:$('seqTrackStyle').value,mode:$('seqTrackMode').value,text:$('seqTrackText').value,aspect:['720p','1080p','2160p'].includes(format)?'landscape':format});}if(kind==='editorial')Object.assign(x,{mode:$('seqEditorialMode').value,delay_frames:Number($('seqEditorialDelay').value),shift:Number($('seqEditorialShift').value),opacity:Number($('seqEditorialOpacity').value),pulse:$('seqEditorialPulse').checked,refine_matte:$('seqEditorialRefine').checked,region:['seqEditorialX','seqEditorialY','seqEditorialW','seqEditorialH'].map(id=>Number($(id).value))});try{if(kind==='visual'&&$('seqCamKeys').value.trim())x.camera=JSON.parse($('seqCamKeys').value);if(kind==='visual'&&$('seqFxKeys').value.trim())x.effects=JSON.parse($('seqFxKeys').value);if(kind==='title')x.title={text:$('seqTitleText').value,x:Number($('seqTitleX').value),y:Number($('seqTitleY').value),size:Number($('seqTitleSize').value),color:$('seqTitleColor').value,style:$('seqTitleStyle').value};}catch(e){$('seqStatus').textContent='Invalid camera or picture finishing key JSON.';return;}seqMutate({op:'put',layer:x});});on('seqSetTransition','click',()=>seqMutate({op:'transition',at:Number($('seqCut').value),kind:$('seqTransition').value,half:seqFrame('seqHalf')}));on('seqSuggest','click',()=>seqSuggest('direct'));on('seqFilm','click',()=>seqSuggest('film'));on('seqSemantic','click',()=>seqSuggest('semantic'));on('seqDocumentary','click',()=>seqSuggest('documentary'));on('seqRender','click',seqRender);

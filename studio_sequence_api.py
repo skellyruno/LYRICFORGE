@@ -441,7 +441,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                                 video=Path(tmp)/'take.mp4'
                                 settings=comfy.render(task['template'],task['prompt'],task['seed'],task['frames'],images,video,
                                                       cancel=lambda:check_cancel(job),progress=report,expected_version=task['template_sha256'])
-                                check_cancel(job);settings['campaign_key']=task['campaign_key']
+                                check_cancel(job);settings['campaign_key']=task['campaign_key'];settings['reference_versions']=task['reference_versions']
                                 key=blender.publish(root,video,settings,shot['id'],shot['references'],provider='comfy')
                         _,_,current,latest=context(pid)
                         current_state=latest.snapshot(body.revision);current_board=bs.snapshot(revision)
@@ -469,7 +469,7 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
             if issues:raise ValueError('; '.join(issues))
             shot=board.shot_by_id(saved,body.shot);n=shot['end']-shot['start']
             if not 24<=n<=180 or len(shot['takes'])>=8:raise ValueError('Choose a 0.8–6 second shot with an available take slot')
-            template=next((x for x in comfy.catalog() if x['id']==body.template),None)
+            template=next((x for x in comfy.catalog(versions=True) if x['id']==body.template),None)
             if template is None:raise ValueError('Choose an operator-installed ComfyUI workflow')
             if template['references']!=len(shot['references']):raise ValueError('Workflow must accept every assigned shot reference')
             refs={r['id']:r for r in saved['references']}
@@ -492,8 +492,8 @@ def build_router(*,project_dir,read_project,broll_library,brand_asset,probe_medi
                         images.append(png)
                     with tempfile.TemporaryDirectory(prefix='.comfy-job-',dir=root) as tmp:
                         video=Path(tmp)/'take.mp4'
-                        settings=comfy.render(body.template,text,body.seed,n,images,video,cancel=lambda:check_cancel(job),progress=report)
-                        check_cancel(job)
+                        settings=comfy.render(body.template,text,body.seed,n,images,video,cancel=lambda:check_cancel(job),progress=report,expected_version=template['sha256'])
+                        check_cancel(job);settings['reference_versions']=[r['version'] for r in assigned]
                         key=blender.publish(root,video,settings,shot['id'],shot['references'],provider='comfy')
                     attached,notice=attach_generated_take(pid,body,bs,key)
                     with job_lock:jobs[job].update(status='done',stage='complete',progress=100,outputs={'asset_id':key,'attached':attached,'notice':notice,'seconds':n/30,'video':f'/api/projects/{pid}/sequence/comfy-media/{key}'})

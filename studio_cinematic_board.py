@@ -154,6 +154,12 @@ def mutate(board,command,state,assets,scanner=assess):
         if q is not None and (type(q) not in (int,float) or not math.isfinite(q) or not 0<=q<=1):raise ValueError('Invalid measured quality')
         if v!=asset_version(assets,key,off,n):raise ValueError('Media changed during take review')
         s['takes'].append(dict(id=len(s['takes'])+1,asset=key,offset=off,length=n,version=v,quality=q))
+    elif op=='accept_suggestions':
+        from studio_production_selection import accept_suggestions
+        r=review(b,state,assets,direction=True)
+        if r['issues']:raise ValueError('; '.join(r['issues']))
+        for shot_id,take_id in accept_suggestions(b['shots'],r['direction'],command.get('suggestions')):
+            shot_by_id(b,shot_id)['selected']=take_id
     elif op=='select':
         s=shot_by_id(b,command['shot']);ident=integer(command['take'],1,8)
         t=next((t for t in s['takes'] if t['id']==ident),None)

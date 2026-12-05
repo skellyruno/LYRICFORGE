@@ -442,7 +442,9 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             page.locator('#seqScoutResults').get_by_role('button',name='Register take').first.click()
             expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision 6',timeout=30000)
             page.locator('#seqScoutPanel > summary').click()
-            page.locator('#seqBoardTakes').get_by_role('button',name='Select take').first.click()
+            page.once('dialog',lambda d:d.accept())
+            expect(page.locator('#seqBoardAccept')).to_be_enabled()
+            page.locator('#seqBoardAccept').click()
             expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision 7')
             page.locator('#seqBoardPanel').evaluate("(e)=>e.scrollIntoView({block:'center'})")
             page.locator('#seqBoardPanel').screenshot(path=str(proof/'r24-production-board-wide.png'))
@@ -469,6 +471,7 @@ def test_cinematic_lab_real_workflow(tmp_path,monkeypatch):
             page.locator('#seqBoardAssemble').click()
             expect(page.locator('#seqStatus')).to_contain_text('revision 12')
             assembled=page.request.get(url+'/api/projects/test/sequence').json()
+            expect(page.locator('#seqBoardAssemble')).to_be_disabled()
             assert assembled['state']['base']['frames']==before['state']['base']['frames']
             assert assembled['state']['base']['pieces'][0]['asset']=='production-footage'
             assert assembled['state']['layers']==before['state']['layers']

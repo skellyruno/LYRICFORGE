@@ -38,7 +38,8 @@ def workspace(destination, *, cancel=lambda:None):
             # paths created by this transaction if a move fails.
             for src,dst in files:
                 if dst.exists() or dst.is_symlink():raise ValueError('Export identity already exists')
-                os.replace(src,dst);published.append(dst)
+                cancel()
+                os.link(src,dst);published.append(dst)
         except BaseException:
             for p in reversed(published):p.unlink(missing_ok=True)
             raise

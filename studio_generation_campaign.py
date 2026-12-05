@@ -39,7 +39,8 @@ def recoverable(asset, task):
     return (asset.get('has_video') is True and take.get('shot')==task['shot']
             and take.get('references')==task['references']
             and all(settings.get(k)==v for k,v in expected.items())
-            and settings.get('native_frames',task['native_frames'])==task['native_frames'])
+            and settings.get('native_frames',task['native_frames'])==task['native_frames']
+            and settings.get('reference_versions',task['reference_versions'])==task['reference_versions'])
 
 
 def plan(board, revision, assets, review, templates, *, direction, seed=0, limit=4,

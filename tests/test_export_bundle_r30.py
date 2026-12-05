@@ -29,14 +29,28 @@ def test_cancel_incomplete_and_rollback(tmp_path,monkeypatch):
         with b.workspace(target,cancel=cancel) as p:
             p.write_bytes(b'video');p.with_suffix('.vtt').write_text('WEBVTT\n')
     assert not list(tmp_path.iterdir())
-    real=b.os.replace
+    real=b.os.link
     def fail(src,dst):
         if dst==target:raise OSError('disk error')
         real(src,dst)
-    monkeypatch.setattr(b.os,'replace',fail)
+    monkeypatch.setattr(b.os,'link',fail)
     with pytest.raises(OSError,match='disk error'):
         with b.workspace(target) as p:
             p.write_bytes(b'video');p.with_suffix('.vtt').write_text('WEBVTT\n')
     assert not list(tmp_path.iterdir())
     target.with_suffix('.vtt').write_text('orphan')
     assert b.available(tmp_path,'b'*32+'.vtt') is None
+
+
+def test_concurrent_destination_not_overwritten(tmp_path,monkeypatch):
+    target=tmp_path/('sequence-'+'c'*32+'.mp4')
+    real=b.os.link
+    def race(src,dst):
+        if dst==target:dst.write_bytes(b'other export')
+        real(src,dst)
+    monkeypatch.setattr(b.os,'link',race)
+    with pytest.raises(FileExistsError):
+        with b.workspace(target) as p:
+            p.write_bytes(b'video');p.with_suffix('.vtt').write_text('WEBVTT\n')
+    assert target.read_bytes()==b'other export'
+    assert not target.with_suffix('.vtt').exists()

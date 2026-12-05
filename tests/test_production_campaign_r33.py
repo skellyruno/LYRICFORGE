@@ -46,3 +46,16 @@ def test_existing_footage_reserved(tmp_path):
 def test_empty_and_determinism(tmp_path):
     b,s,a,r=fixture(tmp_path);assert campaign(b,s,a,r)==campaign(b,s,a,r)
     b['shots']=[];assert campaign(b,s,a,r)['shots']==[]
+
+
+def test_changed_comfy_reference_order_not_recommended(tmp_path):
+    b,s,a,r=fixture(tmp_path)
+    b['references'][0]['version']='hero-v1';b['references'][1]['version']='room-v1'
+    a['b']['comfy_take']={'shot':1,'references':['room','hero'],'settings':{'reference_versions':['room-v1','hero-v1']}}
+    out=campaign(b,s,a,r)
+    assert out['shots'][0]['status']=='unresolved'
+    assert 'reference assignment' in out['shots'][0]['reason']
+    b['shots'][0]['selected']=2
+    out=campaign(b,s,a,r)
+    assert out['shots'][0]['status']=='selected' and out['shots'][0]['reference_status']=='mismatch'
+    assert all(p[0]!=1 for p in out['suggestions'])
