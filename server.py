@@ -3363,12 +3363,14 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
         samples=sa.decode_mono(song, rate=beat.RATE, length=duration)
         analysis = beat.analyze(samples,duration)
         timing=opts.get("timing","grid")
+        import studio_mv_rural as rural
+        rural_mode=rural.active(opts.get("direction") or mv_direction.resolve())
         emblem=opts.get("emblem") or mv_emblem.config()
-        if timing in ("adaptive","narrative","vocal") or any(emblem.get(k,"off")!="off" for k in ("opening","punctuation","ending")):
+        if rural_mode or timing in ("adaptive","narrative","vocal") or any(emblem.get(k,"off")!="off" for k in ("opening","punctuation","ending")):
             analysis["cues"]=mv_music.cues(samples)
             analysis["energy_boundaries"]=mv_music.energy_boundaries(analysis)
         if timing=="adaptive":analysis["phrase_candidates"]=mv_music.phrase_candidates(samples,analysis)
-        narrative_mode=timing in ("narrative","vocal")
+        narrative_mode=timing in ("narrative","vocal") or rural_mode
         vocal_status="not_requested"
         if narrative_mode:
             import studio_mv_narrative as narrative
@@ -3415,6 +3417,8 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                             sources[-1].update(alignment=match,aligned_duration=min(common,len(scratch_audio)/alignment.RATE))
             if motion_enabled or rescue:
                 sources[-1]['motion']=performance.observe(path,min(info['duration'],duration if synchronized else 480.),cancel=lambda:check_cancel(job_id))
+            if rural_mode:
+                sources[-1]['rural_palette']=rural.observe(path,min(info['duration'],duration if synchronized else 480.),cancel=lambda:check_cancel(job_id))
             if narrative_mode:
                 try:
                     sources[-1]['motifs']=motifs.observe(path,min(info['duration'],duration if synchronized else 480.),cancel=lambda:check_cancel(job_id))
@@ -3436,11 +3440,13 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                     segment['performance']='hold';segment['flash']=False;segment['strong']=False
                     # Separate treatment boundary even when the preceding shot is also a hold.
                     segment['closing_hold']=True
+        rural_report=rural.finish(segments,cuts,sources,direction_profile) if rural_mode else {}
         if synchronized and motion_enabled:segments=performance.coalesce(segments)
         W, H = viz_lib.output_size(opts["aspect"], opts["resolution"])
         fps = 30
         brand, logo = load_brand(), brand_logo_path()
         emblem_events=mv_emblem.schedule(analysis,cuts,duration,fps,emblem)
+        if rural_mode:emblem_events=rural.limit_emblems(emblem_events,fps)
         marks=[p/files[key] for key in sorted(files) if key.startswith("emblem")]
         emblem_images=mv_emblem.artwork(marks or STATIC/"skelly-skull.png",p,W,H,emblem) if emblem_events else None
         if marks:
@@ -3472,7 +3478,7 @@ def run_music_video(project_id: str, job_id: str, opts: dict, settings: dict) ->
                                 elapsed_seconds=round(time.monotonic() - started, 2),
                                 outputs={"video": file_url(project_id, "music_video.mp4"), "seconds": round(seconds, 1),
                                          "bpm": analysis["bpm"], "cuts": len(segments), "clips": len(footage),
-                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"scratch_alignment":[{"clip":i+1,"match":source.get("alignment")} for i,source in enumerate(sources)] if scratch else [],"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"closing_hold_seconds":sum(seg["length"] for seg in segments if seg.get("closing_hold")),"motif_protected":motif_protected,"motif_candidates":[{"clip":i+1,"pairs":src.get("motifs",[]),"unavailable":src.get("motifs_unavailable",False)} for i,src in enumerate(sources)] if narrative_mode else [],"confidence": confidence,
+                                         "intensity": opts["intensity"], "direction":direction_profile,"emblem_events":emblem_events,"timing":timing,"source_clock":opts.get("source_clock","montage"),"scratch_alignment":[{"clip":i+1,"match":source.get("alignment")} for i,source in enumerate(sources)] if scratch else [],"audio_copy":opts.get("audio_copy",False),"performance_treatments":performance_counts,"cue_count":len(analysis.get("cues",[])),"phrase_candidates":analysis.get("phrase_candidates",[]),"narrative_sections":analysis.get("narrative_sections",[]),"vocal_phrases":analysis.get("vocal_phrases",[]),"vocal_status":vocal_status,"visual_states":visual_counts,"rural_direction":rural_report,"closing_hold_seconds":sum(seg["length"] for seg in segments if seg.get("closing_hold")),"motif_protected":motif_protected,"motif_candidates":[{"clip":i+1,"pairs":src.get("motifs",[]),"unavailable":src.get("motifs_unavailable",False)} for i,src in enumerate(sources)] if narrative_mode else [],"confidence": confidence,
                                          "warning": ("Local vocal model unavailable or no reliable phrases; acoustic narrative timing used." if timing=="vocal" and vocal_status!="recognized_candidates" else None) if narrative_mode else None if confidence >= beat.LOW_CONFIDENCE else
                                          "This song has no clear, steady beat, so the cuts follow a best-guess grid and may feel arbitrary. "
                                          "Music videos work best with a regular tempo."})

@@ -16,7 +16,7 @@ const AUDIO_ACCEPT = 'audio/*,video/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus,.mp4,
 const IMG_ACCEPT = 'image/png,image/jpeg,.png,.jpg,.jpeg';
 const VIDEO_ACCEPT = 'video/*,.mp4,.mov,.mkv,.webm,.m4v';
 
-const MV_DIRECTIONS = [['original','Original'],['golden','Golden Hour Cinema'],['noir','Underground Noir'],['clean','Clean Performance'],['kinetic','Kinetic Performance'],['emerald','Emerald Grunge'],['daylight','Daylight Narrative'],['signature','Skelly Signature (motion beta)'],['monochrome','Monochrome Street'],['ritual','Ritual Cinema']];
+const MV_DIRECTIONS = [['original','Original'],['golden','Golden Hour Cinema'],['noir','Underground Noir'],['clean','Clean Performance'],['kinetic','Kinetic Performance'],['emerald','Emerald Grunge'],['daylight','Daylight Narrative'],['signature','Skelly Signature (motion beta)'],['monochrome','Monochrome Street'],['ritual','Ritual Cinema'],['rural','Rural Nightmare']];
 const MV_OVERRIDES = [['auto','Follow blended direction'],['off','Off'],...MV_DIRECTIONS];
 const MV_SECTIONS=[['auto','Follow main mix'],...MV_DIRECTIONS];
 const MV_MARK=[['off','Off'],['card','Black emblem card'],['dissolve','Dissolve over footage'],['reveal','Emblem reveal']];
@@ -26,7 +26,7 @@ const TABS = [
     fields: [
       { name: 'song', label: 'Song', type: 'file', accept: AUDIO_ACCEPT, required: true, wide: true },
       { name: 'clips', label: 'Footage (1 to 12 video clips)', type: 'file', accept: VIDEO_ACCEPT, multiple: true, required: true, wide: true },
-      { name: 'direction', label: 'Primary direction', type: 'select', value: 'original', options: MV_DIRECTIONS },
+      { name: 'direction', label: 'Primary direction', type: 'select', value: 'original', options: MV_DIRECTIONS, hint: 'Rural Nightmare: recurring red / neutral / cyan palette, restrained musical echoes, long closing hold. Choose emblem bookends separately.' },
       { name: 'direction_secondary', label: 'Blend with', type: 'select', value: 'original', options: MV_DIRECTIONS },
       { name: 'direction_blend', label: 'Direction mix', type: 'range', min: 0, max: 100, value: 0, wide: true },
       { name: 'intensity', label: 'Cut speed', type: 'select', value: 'auto', options: [['auto','Follow blended direction'],['calm', 'Calm (every 4 to 8 beats)'], ['medium', 'Medium'], ['hype', 'Hype (every 1 to 2 beats)']] },

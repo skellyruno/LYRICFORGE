@@ -41,6 +41,9 @@ def pick_segments(cuts: list[dict], sources: list[dict], seed: int = 7) -> tuple
         length = max(.12, cut["end"] - cut["start"])
         order = sorted(range(len(sources)), key=lambda i: (uses[i] + rng.random() * .5))
         choices = [i for i in order if i != last] or order
+        if cut.get("rural_role"):
+            from studio_mv_rural import source_rank
+            choices.sort(key=lambda i: (source_rank(sources[i],cut["rural_role"]),uses[i]))
         pick = choices[0]
         src = sources[pick]
         dur = float(src["duration"])

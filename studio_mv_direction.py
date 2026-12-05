@@ -11,6 +11,7 @@ PROFILES={
  'signature':dict(label='Skelly Signature',pace=1.25,zoom=.06,secondary_zoom=.02,punch=.20,contrast=1.09,brightness=.008,saturation=.84,red=-.025,blue=-.035,accent=.04),
  'monochrome':dict(label='Monochrome Street',pace=1.05,zoom=.08,secondary_zoom=.025,punch=.24,contrast=1.16,brightness=0.,saturation=0.,red=0.,blue=0.,accent=.025),
  'ritual':dict(label='Ritual Cinema',pace=2.6,zoom=.025,secondary_zoom=.008,punch=.08,contrast=1.06,brightness=-.018,saturation=.78,red=.012,blue=-.012,accent=0.),
+ 'rural':dict(label='Rural Nightmare',pace=.95,zoom=.035,secondary_zoom=.012,punch=.08,contrast=1.07,brightness=-.008,saturation=.76,red=0.,blue=.012,accent=0.),
  'kinetic':dict(label='Kinetic Performance',pace=.55,zoom=.20,secondary_zoom=.10,punch=.65,contrast=1.08,brightness=0.,saturation=1.06,red=0.,blue=0.,accent=.06),
 }
 AXES={'camera':('zoom','secondary_zoom','punch'),'grade':('contrast','brightness','saturation','red','blue'),'accents':('accent',)}
@@ -35,6 +36,9 @@ def plan(analysis,duration,profile,intensity='auto',fps=30,*,timing='grid',openi
     if timing not in ('grid','adaptive','narrative','vocal') or opening not in ('auto',*PROFILES) or ending not in ('auto',*PROFILES):raise ValueError('Invalid music direction timing')
     if type(ending_hold) not in (int,float) or not math.isfinite(ending_hold) or ending_hold not in (0,6,10,14):raise ValueError('Invalid closing shot duration')
     if ending_hold and timing not in ('narrative','vocal'):raise ValueError('Closing shot requires Narrative or Vocal timing')
+    import studio_mv_rural as rural
+    if rural.active(profile) and opening==ending=='auto' and not ending_hold:
+        return rural.plan(analysis,duration,profile,intensity,fps)
     if timing in ('narrative','vocal'):
         from studio_mv_narrative import plan as narrative_plan
         return narrative_plan(analysis,duration,profile,intensity,fps,opening=opening,ending=ending,ending_hold=ending_hold)
