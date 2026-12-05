@@ -426,6 +426,7 @@ def test_multicamera_caption_workflow(tmp_path):
                                     else:os.environ['SKELL_TALKINGHEAD_PORT']=prior
                             # Optional real 3D runtime, never substitute a fake provider.
                             import studio_emblem_takes as emblem
+                            if os.environ.get('SKELL_REQUIRE_EMBLEM')=='1':assert emblem.configured(),'CI must exercise the actual emblem provider'
                             if emblem.configured():
                                 page.locator('#seqRefresh').click();expect(page.locator('#seqStatus')).to_contain_text('revision 3')
                                 page.locator('#seqBoardLoad').click();expect(page.locator('#seqBoardStatus')).to_contain_text('Board revision '+str(actual['revision']))
