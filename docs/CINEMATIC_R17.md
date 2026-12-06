@@ -1,0 +1,9 @@
+# R17: editable 3D Scene Stage (experimental)
+
+R16's native template renderer, scene schema, take registry and Sequence timeline remain unchanged. R17 introduces a separate draft workspace in the Sequence Studio UI, using WebGL2 with analytic ray intersections for spheres and rotated boxes, up to eight independently editable objects. No third-party renderer or network assets. Direct illumination uses Cook–Torrance GGX, Schlick Fresnel and Smith visibility; base color is converted from sRGB to linear, with metalness, roughness, directional shadows and an analytic environment approximation. This is physically based shading, not path-traced global illumination or photorealistic material reproduction.
+
+Continuous preview uses requestAnimationFrame with a 24 fps update cap, elapsed-time animation, object rotation and camera orbit. Closing the stage, hiding the page or moving the viewport offscreen pauses playback. Camera target, field of view, yaw/pitch and distance are editable; drag to orbit. Frame objects computes a conservative bound; Reveal orbit is a deterministic camera preset, not music-aware directing. Lighting controls affect a directional key and analytic environment intensity.
+
+Drafts are bounded and strictly validated. Explicit JSON import/export is session-local; no saved project is modified. Arbitrary meshes, textures, full 3D transforms, multiple lights, physically realistic reflections, depth of field, audio-driven scene choreography, native timeline compositing and UHD export are not implemented for this new stage. The prior native template renderer remains available unchanged.
+
+The browser integration test checks rendered pixel changes from material edits, add/remove, playback and scrubbing, strict import validation, project revision integrity and captures at two window sizes using Chromium's software GL. Physical Windows GPU/WebView2 still needs validation.

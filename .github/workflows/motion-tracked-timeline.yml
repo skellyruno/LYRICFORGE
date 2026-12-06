@@ -1,0 +1,242 @@
+name: Tracked timeline development tests
+on:
+  pull_request:
+    paths:
+      - 'constraints/web-compat.txt'
+      - 'studio_tracked_graphic.py'
+      - 'studio_planar_track.py'
+      - 'studio_mv*.py'
+      - 'field-notes/inference/test_scene_subject_v18.py'
+      - 'field-notes/inference/test_scene_keymattes_v20.py'
+      - 'field-notes/inference/test_scene_avatar_v21.py'
+      - 'field-notes/inference/test_scene_participant_v22.py'
+      - 'field-notes/inference/test_scene_participant_recipe_v22.py'
+      - 'field-notes/inference/test_scene_participant_track_v24.py'
+      - 'field-notes/inference/test_scene_editor_v23.py'
+      - 'field-notes/inference/test_scene_animation_v25.py'
+      - 'field-notes/inference/test_object_matte_v26.py'
+      - 'field-notes/inference/test_isolation_atlas_v27.py'
+      - 'field-notes/inference/test_scene_sequence_assets_v28.py'
+      - 'field-notes/inference/test_live_participant_v29.py'
+      - 'field-notes/inference/test_motion_v30.py'
+      - 'field-notes/inference/test_contact_footprints_v33.py'
+      - 'field-notes/inference/test_anchor_preflight_v34.py'
+      - 'studio_mv_anchor_preflight.py'
+      - 'studio_mv_depth_audit.py'
+      - 'studio_mv_static_surface.py'
+      - 'field-notes/inference/test_static_surface_v37.py'
+      - 'field-notes/inference/test_depth_audit_v36.py'
+      - 'studio_mv_live_participant.py'
+      - 'static/scene-participant.js'
+      - 'static/scene-participant.css'
+      - 'studio_performer*.py'
+      - 'third_party/performer_zoo/**'
+      - 'tools/fetch_performer_models.py'
+      - 'field-notes/inference/test_performer_models.py'
+      - 'server.py'
+      - 'static/make.js'
+      - 'field-notes/inference/test_music_directions.py'
+      - 'field-notes/inference/test_rural_r43.py'
+      - 'field-notes/inference/test_emblem_r43.py'
+      - 'field-notes/inference/test_lyrics_r44.py'
+      - 'field-notes/inference/test_role_evidence_r44.py'
+      - 'studio_scene_composite.py'
+      - 'field-notes/inference/test_scene_composite.py'
+      - 'field-notes/inference/test_surreal.py'
+      - 'studio_mv_editorial.py'
+      - 'studio_mv_subject_gate.py'
+      - 'studio_mv_depth_gauge.py'
+      - 'studio_mv_depth_edges.py'
+      - 'studio_mv_projection_ink.py'
+      - 'field-notes/inference/test_depth_edges_v41.py'
+      - 'field-notes/inference/test_projection_ink_v41.py'
+      - 'field-notes/inference/test_projection_dispatch_v41.py'
+      - 'studio_mv_ambient.py'
+      - 'studio_mv_ground.py'
+      - 'field-notes/inference/test_ground_v43.py'
+      - 'field-notes/inference/test_ground_recipe_v43.py'
+      - 'field-notes/inference/test_ambient_v42.py'
+      - 'field-notes/inference/test_participant_ambient_v42.py'
+      - 'field-notes/inference/test_subject_gate_v39.py'
+      - 'field-notes/inference/test_depth_gauge_v39.py'
+      - 'field-notes/inference/test_depth_scale_recipe_v39.py'
+      - 'studio_mv_live_editorial.py'
+      - 'field-notes/inference/test_editorial_v38.py'
+      - 'field-notes/inference/test_editorial_recipe_v38.py'
+      - 'field-notes/inference/test_live_editorial_v38.py'
+      - 'field-notes/inference/test_scene_v16.py'
+      - 'field-notes/inference/test_scene_render_v16.py'
+      - 'field-notes/inference/test_scene_tracking_v17.py'
+      - 'studio_tracking_discovery.py'
+      - 'field-notes/inference/test_tracking_discovery.py'
+      - 'studio_sequence*.py'
+      - 'static/autoclip.js'
+      - 'static/autoclip.css'
+      - 'static/index.html'
+      - 'field-notes/inference/test_tracked_graphic.py'
+      - 'field-notes/inference/test_tracked_sequence_integration.py'
+      - 'field-notes/inference/test_tracked_sequence_ui.py'
+      - '.github/workflows/motion-tracked-timeline.yml'
+  workflow_dispatch:
+concurrency:
+  group: tracked-timeline-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  tracked:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -c constraints/web-compat.txt numpy opencv-python-headless pytest Pillow fastapi uvicorn python-multipart httpx playwright psutil
+      - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: python -m playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        with:
+          path: performer-models
+          key: performer-zoo-${{ runner.os }}-48b10fa5
+      - id: model_pack
+        run: python tools/fetch_performer_models.py --output performer-models
+      - if: always() && !cancelled()
+        run: python -m py_compile studio_planar_track.py studio_tracked_graphic.py studio_sequence.py studio_sequence_render.py studio_sequence_quality.py studio_sequence_api.py studio_tracking_discovery.py studio_scene_composite.py
+      - if: always() && !cancelled()
+        run: node --check static/autoclip.js && node --check static/scene-participant.js && node --check static/make.js && python -m py_compile studio_mv.py studio_mv_direction.py studio_mv_music.py studio_mv_emblem.py studio_performer.py studio_performer_continuity.py studio_performer_models.py server.py
+      - if: always() && !cancelled()
+        run: python -m pytest -q field-notes/inference/test_ground_v43.py field-notes/inference/test_ground_recipe_v43.py field-notes/inference/test_ambient_v42.py field-notes/inference/test_participant_ambient_v42.py field-notes/inference/test_depth_edges_v41.py field-notes/inference/test_projection_ink_v41.py field-notes/inference/test_projection_dispatch_v41.py field-notes/inference/test_subject_gate_v39.py field-notes/inference/test_depth_gauge_v39.py field-notes/inference/test_depth_scale_recipe_v39.py field-notes/inference/test_editorial_v38.py field-notes/inference/test_editorial_recipe_v38.py field-notes/inference/test_live_editorial_v38.py field-notes/inference/test_scene_v16.py field-notes/inference/test_scene_render_v16.py field-notes/inference/test_scene_tracking_v17.py field-notes/inference/test_scene_subject_v18.py field-notes/inference/test_scene_keymattes_v20.py field-notes/inference/test_scene_avatar_v21.py field-notes/inference/test_scene_participant_v22.py field-notes/inference/test_scene_participant_recipe_v22.py field-notes/inference/test_scene_participant_track_v24.py field-notes/inference/test_scene_editor_v23.py field-notes/inference/test_scene_animation_v25.py field-notes/inference/test_object_matte_v26.py field-notes/inference/test_isolation_atlas_v27.py field-notes/inference/test_scene_sequence_assets_v28.py field-notes/inference/test_live_participant_v29.py field-notes/inference/test_motion_v30.py field-notes/inference/test_contact_footprints_v33.py field-notes/inference/test_anchor_preflight_v34.py field-notes/inference/test_depth_audit_v36.py field-notes/inference/test_static_surface_v37.py field-notes/inference/test_surreal.py field-notes/inference/test_planar_track.py field-notes/inference/test_tracked_graphic.py field-notes/inference/test_tracked_sequence_integration.py field-notes/inference/test_tracked_sequence_ui.py field-notes/inference/test_tracking_discovery.py field-notes/inference/test_scene_composite.py field-notes/inference/test_music_directions.py field-notes/inference/test_performer_models.py tests/test_studio_mv.py tests/test_studio_sequence.py tests/test_sequence_v4_render.py tests/test_make_api.py::test_music_video_custom_emblems_and_aligned_audio_over_http tests/test_make_api.py::test_ab_upload_is_independent_of_music_video_emblems
+      - run: python -m pytest -q field-notes/inference/test_rural_r43.py field-notes/inference/test_emblem_r43.py field-notes/inference/test_lyrics_r44.py field-notes/inference/test_role_evidence_r44.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tracked-timeline-ui
+          path: |
+            tracked-discovery-editor.png
+            tracked-discovery-compact.png
+            tracked-region-editor.png
+            tracked-timeline-lane.png
+            scene-stress-report.json
+            scene-matte-comparison.png
+            music-direction-blend.jpg
+            r44-lyrics-wide.png
+            r44-lyrics-compact.png
+            music-direction-editor.png
+            music-direction-compact.png
+            music-emblem-editor.png
+            performer-model-controls.png
+            selected-performer-controls.png
+            music-emblem-compact.png
+            music-emblem-proof.png
+            music-emblem-proof.mp4
+            performance-direction-proof.jpg
+            performance-1080p-proof.jpg
+            performance-creative-controls.png
+            custom-emblem-controls.png
+            scene-stress-frame.jpg
+            editorial-controls.png
+            editorial-timeline.png
+            scene-ambient-editor.png
+            scene-ambient-compact.png
+            scene-participant-editor.png
+            scene-participant-compact.png
+            scene-participant-preview.png
+            scene-animation-editor.png
+            scene-animation-compact.png
+            scene-animation-preview.png
+            scene-timeline-layer.png
+            scene-timeline-compact.png
+            scene-live-layer.png
+            scene-live-editor.png
+            scene-live-compact.png
+            scene-stationary-editor.png
+            scene-stationary-compact.png
+            tracked-lettering-controls.png
+            scene-timeline-proof.mp4
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: performer-model-pack
+          path: |
+            performer-models/
+            third_party/performer_zoo/
+            studio_performer.py
+            studio_performer_continuity.py
+            studio_performer_models.py
+            studio_tracking_discovery.py
+            studio_tracked_graphic.py
+            studio_planar_track.py
+            studio_scene_composite.py
+            studio_mv.py
+            studio_mv_performance.py
+            studio_mv_narrative.py
+            studio_mv_alignment.py
+            studio_mv_motifs.py
+            studio_mv_scene.py
+            studio_mv_scene_render.py
+            studio_mv_scene_editor.py
+            studio_mv_surreal.py
+            studio_mv_ambient.py
+            studio_mv_ground.py
+            studio_mv_participant.py
+            studio_mv_participant_track.py
+            studio_mv_sprite_atlas.py
+            studio_mv_isolation_atlas.py
+            studio_mv_sequence_assets.py
+            studio_mv_live_participant.py
+            studio_mv_anchor_preflight.py
+            studio_mv_depth_audit.py
+            studio_mv_static_surface.py
+            studio_mv_edge_matte.py
+            studio_mv_keymattes.py
+            studio_mv_subject.py
+            studio_mv_avatar.py
+            static/scene-participant.js
+            static/scene-participant.css
+            studio_mv_direction.py
+            studio_mv_music.py
+            studio_mv_emblem.py
+            studio_beat.py
+            studio_edit.py
+            static/skelly-skull.png
+          if-no-files-found: error
+
+  windows-performance:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: .ci-cache/ffmpeg-9.0.2.zip
+          key: ffmpeg-win-9.0.2-60f467265b1e
+      - name: Use existing project pinned FFmpeg archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $PWD '.ci-cache/ffmpeg-9.0.2.zip'
+          $sha = '60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba'
+          if (!(Test-Path $archive)) {
+            New-Item -ItemType Directory -Force (Split-Path $archive) | Out-Null
+            Invoke-WebRequest 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip' -OutFile $archive
+          }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha) { throw 'FFmpeg SHA256 mismatch' }
+          $extract = Join-Path $env:RUNNER_TEMP 'ffmpeg-v10'
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $exe = Get-ChildItem -Path $extract -Recurse -Filter ffmpeg.exe -File | Select-Object -First 1
+          $probe = Get-ChildItem -Path $extract -Recurse -Filter ffprobe.exe -File | Select-Object -First 1
+          if (!$exe -or !$probe) { throw 'Verified archive missing executables' }
+          $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $exe.FullName -version
+          & $probe.FullName -version
+      - run: python -m pip install -c constraints/web-compat.txt numpy opencv-python-headless pytest Pillow psutil fastapi httpx python-multipart
+      - run: python -m pytest -q field-notes/inference/test_music_directions.py field-notes/inference/test_surreal.py field-notes/inference/test_scene_v16.py field-notes/inference/test_scene_render_v16.py field-notes/inference/test_scene_tracking_v17.py field-notes/inference/test_scene_subject_v18.py field-notes/inference/test_scene_keymattes_v20.py field-notes/inference/test_scene_avatar_v21.py field-notes/inference/test_scene_participant_v22.py field-notes/inference/test_scene_participant_recipe_v22.py field-notes/inference/test_scene_participant_track_v24.py field-notes/inference/test_scene_editor_v23.py field-notes/inference/test_scene_animation_v25.py field-notes/inference/test_object_matte_v26.py field-notes/inference/test_isolation_atlas_v27.py field-notes/inference/test_scene_sequence_assets_v28.py field-notes/inference/test_live_participant_v29.py field-notes/inference/test_motion_v30.py field-notes/inference/test_contact_footprints_v33.py field-notes/inference/test_anchor_preflight_v34.py field-notes/inference/test_depth_audit_v36.py field-notes/inference/test_static_surface_v37.py -k "test_static_surface_consensus_and_changes or test_exposure_match_uses_full_artwork or test_static_surface_recipe_and_legacy_state or test_static_surface_api_live_roundtrip or test_depth_audit_preserves_warnings or test_depth_audit_recipe or test_anchor_preflight_rejects_discontinuity or test_anchor_preflight_temporal_and_cancel or test_anchor_preflight_tracked_video or test_footprint_geometry_and_raised_limb or test_footprint_shadow_ground_and_default or test_contact_resize_rounding_and_invalid_alpha or test_contact_footprint_render_report or test_long_live_clock_and_render or test_contact_lock_and_default or test_live_foreground_overlap_policy or test_narrative_phrase_safe_fallback or test_live_participant_validation or test_live_participant_render or test_scene_registry_clock_and_integrity or test_scene_registry_editor_export or test_isolation_atlas_roundtrip or test_isolation_atlas_fractional_audio_editor or test_patch_matte_geometry_and_input or test_patch_shot_identity_cut_and_continuity or test_atlas_registration_and_invalid or test_atlas_camera_legacy_api or test_edge_matte_known_composite or test_camera_motion_translation_and_cut or test_roi_unchanged_outside_and_shadow_support or test_camera_recipe_atomic or test_scene_editor_revision_and_export or test_scene_failed_render_and_changed_asset or test_scene_editor_recipe_pipeline or test_motion_clock or test_contact_occlusion_and_color or test_fail_closed or test_registered_sprite or test_participant_recipe_atomic or test_static_asset_pin_and_external_rejection or test_premultiplied_placement_and_bounds or test_interpolation_ground_truth or test_rejection or test_shared_keyframe_report or test_seeded_translation_and_cut or test_seed_bounds_and_missing or test_tracked_recipe_translation_and_cut or test_projected_appearance or test_scene_recipe_atomic_and_audio or test_selected_history_and_missing or test_depth_layer_and_ground or test_memory_geometry_and_ambiguity or test_story_clock or test_complete_subject_and_depth_visibility or test_radial_and_occlusion or test_invalid_and_warp or test_gate_fails_closed or native_1080p_clock_and_copy or performance_source_clock_and_decisions or custom_emblem_upload_and_rotation or lowlight_and_coalesce"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: windows-performance-proof
+          path: performance-1080p-proof.jpg
+          if-no-files-found: error

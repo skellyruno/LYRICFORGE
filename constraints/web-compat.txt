@@ -1,0 +1,9 @@
+# R38 CI: FastAPI telemetry passes positional name/version/provider to get_logger.
+# opentelemetry-api 1.46.0 rejects this previously supported signature.
+# Restore the exact 1.45.3 dependency from the all-green R37 run;
+# remove only after testing a compatible upstream FastAPI/telemetry update.
+opentelemetry-api==1.45.3
+
+# R51: 5.1 regressed stereoRectify; 4.14 changed single-channel interpolation.
+# 4.13.0.92 passes the original exact-pixel local projection fixtures.
+opencv-python-headless==4.13.0.92

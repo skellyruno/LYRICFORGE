@@ -1,0 +1,32 @@
+#seqParticipantPanel{width:100%;min-width:0;box-sizing:border-box;flex-basis:100%}
+#seqParticipantPanel .preset-bar{align-items:flex-end;gap:8px}
+#seqParticipantPanel .preset-bar label{min-width:0;max-width:100%}
+#seqParticipantPanel .preset-bar input[type=number]{width:88px;max-width:100%;box-sizing:border-box}
+#seqParticipantPanel .preset-bar input[type=file]{width:238px;max-width:100%;box-sizing:border-box}
+#seqParticipantPanel .preset-bar select{max-width:100%;box-sizing:border-box}
+#seqParticipantPanel [data-scene=output]{display:grid;gap:8px;min-width:0}
+#seqParticipantPanel [data-scene=status]{overflow-wrap:anywhere}
+#seqParticipantPanel .scene-section-label{display:block;margin:8px 0 5px;color:#cdd9ce;font-size:11px}
+#seqParticipantPanel .scene-values{border-bottom:0;padding-bottom:4px}
+#seqParticipantPanel .scene-help{margin:8px 0 4px}
+#seqParticipantPanel [data-scene=status]{margin-top:8px}
+#seqParticipantPanel .scene-placement{min-width:0}
+#seqParticipantPanel .scene-reference,#seqParticipantPanel .scene-params{min-width:0}
+#seqParticipantPanel.scene-has-reference .scene-placement{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:start;gap:16px}
+#seqParticipantPanel.scene-has-reference .scene-params{padding-top:4px}
+@media(max-width:1000px){#seqParticipantPanel.scene-has-reference .scene-placement{display:block}#seqParticipantPanel [data-scene=picture]{max-width:460px!important}}
+
+#seqParticipantPanel [data-scene=track-box]{position:absolute;border:2px dashed #65d8dc;background:#65d8dc12;box-sizing:border-box;pointer-events:none}
+#seqParticipantPanel [hidden]{display:none!important}
+
+#seqParticipantPanel .scene-params .clip-fine{margin:3px 0 8px}
+#seqParticipantPanel .scene-params [data-scene=camera]{max-width:100%}
+
+#seqParticipantPanel [data-scene=start]{width:116px!important}
+#seqParticipantPanel [data-scene=contact]{max-width:100%}
+
+/* Keep the motion, environment and surface rows compact without changing the surrounding UI. */
+#seqParticipantPanel .scene-values input[type=number]{width:64px}
+#seqParticipantPanel .scene-values select{font-size:12px}
+#seqParticipantPanel .scene-values label{font-size:11px}
+#seqParticipantPanel [data-scene=surface-hint]{line-height:1.45}

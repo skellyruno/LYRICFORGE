@@ -1,0 +1,102 @@
+name: Creative film regression campaign
+on:
+  pull_request:
+    paths:
+      - 'scripts/render_creative_campaign.py'
+      - 'tools/sentinel_rig/**'
+      - 'studio_rig_motion.py'
+      - 'studio_emblem_mesh.py'
+      - 'render_emblem_stage.py'
+      - 'tests/test_emblem_mesh_r44.py'
+      - 'studio_emblem_takes.py'
+      - 'tests/test_emblem_takes_r45.py'
+      - '.github/workflows/creative-film-campaign.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: creative-film-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref != 'main' && github.event.pull_request.head.ref != 'master' && github.event.pull_request.head.ref != 'production' && !startsWith(github.event.pull_request.head.ref, 'release/') && github.event.pull_request.base.ref != 'production' && !startsWith(github.event.pull_request.base.ref, 'release/') }}
+jobs:
+  film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      PYTHONPATH: "."
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri ffmpeg fonts-dejavu-core
+      - run: python -m pip install numpy Pillow psutil opencv-python-headless
+      - run: bash cinematic_scenes/build-linux.sh /tmp/skell-creative-renderer
+      - run: python -m py_compile scripts/render_creative_campaign.py
+      - run: python scripts/render_creative_campaign.py --backend /tmp/skell-creative-renderer --out creative-proof
+      - name: Package source and matching native renderer for repeatable offline film tests
+        if: success()
+        run: |
+          mkdir -p offline-creative/cinematic_scenes
+          cp ./*.py offline-creative/
+          cp -r cinematic_scenes/. offline-creative/cinematic_scenes/
+          mkdir -p offline-creative/scripts
+          cp scripts/render_creative_campaign.py offline-creative/scripts/
+          cp /tmp/skell-creative-renderer offline-creative/
+          git rev-parse HEAD > offline-creative/COMMIT.txt
+          tar -czf creative-proof/SkellMotion-Creative-Offline-Linux.tar.gz -C offline-creative .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SkellMotion-Creative-Film-Proof
+          path: creative-proof/
+          if-no-files-found: warn
+
+  rig:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      PYTHONPATH: "."
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri ffmpeg fonts-dejavu-core blender python3-numpy xvfb xauth
+      - run: python -m pip install numpy scikit-image vtk==9.6.2 trimesh Pillow opencv-python-headless psutil pytest
+      - run: python -m pytest -q tools/sentinel_rig/test_rig.py tools/sentinel_rig/test_rig_motion.py tests/test_emblem_mesh_r44.py tests/test_emblem_takes_r45.py
+      - run: |
+          for START in 0 90 180; do
+            python tools/sentinel_rig/render_rig.py --out tools/sentinel_rig/final --start "$START" --frames 90
+          done
+          python tools/sentinel_rig/assemble.py
+      - name: Render approved built-in emblem as actual 3D geometry
+        run: python render_emblem_stage.py static/skelly-skull.png emblem-stage-proof --frames 90
+      - name: Verify Blender's own Python NumPy dependency before import
+        run: blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python-expr "import sys,numpy; print(sys.version,numpy.__version__,numpy.__file__)"
+      - run: blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/sentinel_rig/blender_bridge.py -- tools/sentinel_rig/final/Sentinel-Rig.glb tools/sentinel_rig/final/templates
+      - name: Existing production Blender provider smoke test
+        run: |
+          SKELL_BLENDER=/usr/bin/blender SKELL_BLENDER_TEMPLATES="$(pwd)/tools/sentinel_rig/final/templates" xvfb-run -a python - <<'PY'
+          from pathlib import Path
+          import studio_blender_takes as b
+          assert 'sentinel-recognition' in b.catalog()
+          out=Path('tools/sentinel_rig/final/blender-provider-take.mp4')
+          b.render('sentinel-recognition','close',24,'preview',0,out)
+          b.check(out,24,640,360)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SkellMotion-Sentinel-Rig-And-Film
+          path: |
+            tools/sentinel_rig/final/*.mp4
+            tools/sentinel_rig/final/*.glb
+            tools/sentinel_rig/final/*.json
+            tools/sentinel_rig/final/*.jpg
+            tools/sentinel_rig/final/templates/
+            emblem-stage-proof/
+          if-no-files-found: warn

@@ -180,7 +180,7 @@ def _simplify(pts: list[tuple[float, float, float, float]], limit: int = 48):
 
 
 def _num(v: float) -> str:
-    text = f"{v:.6f}".rstrip("0").rstrip(".")
+    text = f"{v:.4f}".rstrip("0").rstrip(".")
     return text if text not in ("", "-0") else "0"
 
 
@@ -197,9 +197,9 @@ def lerp_expr(points: list[tuple[float, float]], tvar: str) -> str:
             (t0, v0), (t1, v1) = pts[lo], pts[hi]
             if v0 == v1:
                 return _num(v0)
-            return f"{_num(v0)}+({_num(v1 - v0)})*clip(({tvar}-{_num(t0)})/{_num(max(t1 - t0, .001))},0,1)"
+            return f"{_num(v0)}+({_num(v1 - v0)})*clip(({tvar}-{t0:.3f})/{max(t1 - t0, .001):.3f},0,1)"
         mid = (lo + hi) // 2
-        return f"if(lt({tvar},{_num(pts[mid][0])}),{build(lo, mid)},{build(mid, hi)})"
+        return f"if(lt({tvar},{pts[mid][0]:.3f}),{build(lo, mid)},{build(mid, hi)})"
     return build(0, len(pts) - 1)
 
 
@@ -251,21 +251,22 @@ def sanitize_brand(data: Any) -> dict:
 
 
 def process_logo(source: Path, target: Path, max_side: int = 512) -> None:
-    """Re-encode an uploaded image as a bounded RGBA PNG without losing the prior logo on failure."""
+    """Validate and atomically replace the logo, preserving an older good logo on failure."""
     from PIL import Image
-    temporary = target.with_name(f".{target.stem}-{uuid.uuid4().hex}.tmp")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    pending = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
         with Image.open(source) as image:
             image.verify()
         with Image.open(source) as image:
-            image = image.convert("RGBA")
-            image.thumbnail((max_side, max_side))
-            image.save(temporary, "PNG")
-        temporary.replace(target)
+            converted = image.convert("RGBA")
+            converted.thumbnail((max_side, max_side))
+            converted.save(pending, "PNG")
+        pending.replace(target)
     except Exception as exc:
-        temporary.unlink(missing_ok=True)
         raise ValueError("That file is not a usable image") from exc
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def ass_color(hex_color: str, alpha: int = 0) -> str:
@@ -372,7 +373,7 @@ def build_render(source: Path, out_w: int, out_h: int, fps: int, output: Path, e
                  intro_clip: dict | None = None, outro_clip: dict | None = None,
                  music: dict | None = None, sfx_track: Path | None = None,
                  sfx_volume: float = .6, voice_filters: list[str] | None = None,
-                 broll: list[dict] | None = None) -> tuple[list[str], str, float]:
+                 broll: list[dict] | None = None, lock_audio_clock: bool = False) -> tuple[list[str], str, float]:
     """One FFmpeg pass that crops, zooms, cuts, captions, watermarks, normalizes, mixes music and sound
     effects, and joins an intro clip / intro card / outro clip / end card around the video.
 
@@ -485,6 +486,11 @@ def build_render(source: Path, out_w: int, out_h: int, fps: int, output: Path, e
         if music or sfx_track:
             parts.append(f"[{voice}]alimiter=limit=0.95[am]")
             voice = "am"
+
+    if lock_audio_clock and voice:
+        samples = max(1, round(main_len * 48000))
+        parts.append(f"[{voice}]aresample=48000,asetpts=N/SR/TB,apad=whole_len={samples},atrim=end_sample={samples},asetpts=N/SR/TB[clocked]")
+        voice = "clocked"
 
     # --- segments joined around the main video (each needs picture and sound)
     ordered: list[tuple[str, str]] = []

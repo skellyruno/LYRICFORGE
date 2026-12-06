@@ -1,0 +1,5 @@
+# R33 — film-wide direction review
+
+R32 all three workflows passed, combined real-render suite 126 passed, one warning. Exact proof archive 15857236231 SHA256 87018ecfe9477b2a306e8adccdd964fad820725bff2787667ddb5150471697dd verified; actual compact take comparison inspected.
+
+New read-only campaign uses measured take quality, existing selections, authored continuity references and source range reservations to recommend alternate takes across the board. Existing edits and transitions protected. No automatic selection, generation or change of timeline. Missing character/location references are advisory, not errors. The planner is greedy, not globally optimal; no character or environment identity inference. Production-board API and editor expose the whole-film status and selected-shot reasoning. Local 5 focused deterministic regression tests passed; full editor integration and exact-commit CI pending. Actual Whisper/ComfyUI models, physical GPU, sustained UHD, native desktop and NLE imports remain unverified. No new dependencies, production merge or installer changes.

@@ -1,0 +1,9 @@
+# R16: persistent native preview rendering
+
+The native renderer accepts an explicit stream-v1 mode with exact binary frame requests and a flush after each completed frame. A capability probe preserves support for previously installed one-shot renderers. Full video renders retain the strict fixed-length protocol. A single serialized worker retains the same shader and GL context for up to 128 frames, retires after 20 seconds idle, and is replaced on shader, executable or resolution change. Timeout and process failure release the context and handles; the next request starts a fresh worker. No project-provided shader or executable paths are accepted.
+
+The UI keeps the last picture visible during an edit rather than flashing the empty picture, explicitly marks it as a previous frame until the new sample arrives, and debounces automatic preview by 100 ms. Requests remain serialized and stale replies cannot replace the latest draft. No new timeline state or registered media is created.
+
+Local benchmark: Linux software GL, 12 distinct frames per template/quality, PNG encoding included. Median uncached Fast preview: chamber 112.42 to 29.75 ms; lock 106.04 to 35.18 ms; seal 67.00 to 9.62 ms. Detail: 193.89 to 111.12; 201.31 to 131.27; 92.23 to 25.32 ms. All 72 frame pairs were identical. Hardware GPU and full browser latency are not measured by this benchmark. Windows GL runtime remains dependent on a suitable driver.
+
+Tests cover stream protocol and output parity, worker reuse, crash recovery, idle and frame-budget retirement, timeout cleanup and legacy fallback, in addition to the existing preview and browser tests.

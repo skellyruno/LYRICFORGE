@@ -1,0 +1,11 @@
+# R51 — projection compatibility, scratch clock coverage and resumable production
+
+R50 exact-head Linux application passed (978 passed, 47 skipped). Cinematic integration, creative film, cinematic tracks, optional object memory and relative depth passed; tracked timeline failed three exact legacy projection tests (OpenCV 4.14.0.94 single/four-channel rounding); Windows source tests passed 976 with 1 failing long scratch-audio fixture and 48 skips, so packaging did not begin. Native renderer and Windows performance jobs passed.
+
+R50 actual wide/compact board screenshots downloaded and inspected: the corrected dark fields and viewport capture are verified. The 720p Cycles proof is an actual 24-frame, 30fps, 0.8s H.264 cube fixture, not a production scene or quality benchmark.
+
+R51 pins tested OpenCV 4.13.0.92 in shared constraints; startup-compatible projection path checks exact pixels, falling back to legacy four-channel interpolation on incompatible versions (may require more memory). Preserves exact legacy assertions. Scratch decoder avoids unnecessary seek to zero, reports actual sample counts, allows only bounded terminal camera codec-frame discrepancies, never pads missing terminal samples, shrinks approved alignment interval to actual decoded coverage. Query/internal clip tolerances remain strict. Windows diagnosis is incomplete until native rerun confirms this repair.
+
+Generation recovery now requires explicit native frame count, ordered reference versions and uploaded PNG SHA256 metadata, then re-decodes and compares current ordered reference hashes before attaching recovered footage. Legacy takes remain available for manual review. Newly generated provider hash must match actual submitted inputs. Completed shot registration is retained in partial job outputs after a later error. No semantic character identity claim, no automated selection changed.
+
+Local 15/15 focused tests passed: exact projection and forced legacy fallback, complete/malformed provenance, and actual FFmpeg AAC terminal PCM coverage. Exact new helper/test blob hashes checked before publication. Full integration, Windows installer, current screenshots, real neural generation, sustained physical GPU UHD and professional NLE import remain to verify. Quick4 offline ZIP not recovered; no main merge.

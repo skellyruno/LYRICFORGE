@@ -1,0 +1,7 @@
+# R37 — verified take recovery and local provider contention guard
+
+R36 exact candidate 0104378: all four workflows green, combined 145 passed / 1 skipped / 1 warning; actual wide and compact editor captures inspected. Evidence archive 15859709371 SHA256 759f4c26421f3a2635f1a25dcb9e5c3e4646e042a9fa71e66e867c306a9fcc6c; ZIP CRC clean.
+
+R37 recovers unregistered matching rendered takes using checked immutable registry provenance, ordered references, workflow SHA, prompt SHA, seed and frame/dimension contract. Recovery tasks cost zero new model frames/pixel-frames; already registered, selected and protected shots stay intact. Board/timeline revision and cancellation guards still apply. Matching but incomplete metadata requires manual review. Single process-wide local ComfyUI render lock rejects overlapping submissions (including single-take calls), releases on failure, and never interrupts an external job. It is not a hardware scheduler across processes or actual VRAM control. The UI distinguishes recovered footage from new rendering and reports specific skip reasons. No automatic selection.
+
+Local focused suite 11 passed, including real HTTP/FFmpeg fixture, three new recovery/contention tests and model clock tests. Full API/browser CI with orphaned-asset reuse, no additional HTTP generation and unchanged timeline remains required. No actual neural generation, lip sync, identity guarantee, measured physical GPU use or installer release. No main merge. Existing external dependencies unchanged.

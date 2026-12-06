@@ -1,0 +1,25 @@
+name: Cinematic track regression
+on:
+  pull_request:
+    paths:
+      - 'studio_cinematic_tracks.py'
+      - 'studio_cinematic_cues.py'
+      - 'studio_cinematic_track_review.py'
+      - 'studio_sequence_api.py'
+      - 'tests/test_cinematic_tracks_r12.py'
+      - '.github/workflows/cinematic-tracks-r12.yml'
+  workflow_dispatch:
+concurrency:
+  group: cinematic-tracks-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pytest numpy
+      - run: python -m py_compile studio_cinematic_tracks.py studio_cinematic_cues.py studio_cinematic_track_review.py studio_sequence_api.py
+      - run: PYTHONPATH=. python -m pytest -q tests/test_cinematic_tracks_r12.py

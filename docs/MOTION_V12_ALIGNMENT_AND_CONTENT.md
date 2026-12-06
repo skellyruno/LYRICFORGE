@@ -1,0 +1,11 @@
+# V12 scratch audio alignment and next workflow
+Music-video mode: opt-in local scratch-audio alignment (5-band spectral change, unique correlation peak, two independent matching windows). On six private finished reference soundtracks, extracted 12s excerpts: 13/18 clean and 13/18 degraded accepted, 0/6 unrelated accepted. Maximum accepted coarse offset error 16.51ms. Degradation was simulated room reflection, band limitation, gain and noise, not real independently recorded takes. No visual mouth-shape or drift correction claims; unmatched, missing audio, start timestamp disagreement, coverage gaps, clips extending outside the song and ambiguous repetitions fail closed. Frame-aligned source splits; original montage and synchronized modes retained. Tests required before merge.
+## Next: YouTube / Content
+Reuse existing Auto-edit and thumbnail routes, studio_focus, studio_broll, studio_post, studio_tools. Existing thumbnail endpoint produces bold/split/center JPEG variants from picked source frames. Do not create a replacement editor.
+- Plugin showcase: lock screen/UI geometry, preserve exact A/B listening and knob demonstrations; speech-aware removal of dead time, purposeful callouts and chaptering.
+- Recording sessions: preserve complete performances and musical audio, distinguish take/setup/talk segments, support review before deleting anything.
+- Chess/gameplay: protect complete board and clock; game-event-aware highlights only when verified from screen or supplied game data; no invented moves.
+- General video: speech, pauses, chapters, captions, B-roll, restrained transitions and reviewable timelines.
+- Thumbnail workflow: diverse high-quality actual frames, source-aware cropping, readable editable typography, optional branding, 1280x720 exports. Existing three layouts are baseline, not yet intelligent content-specific thumbnails.
+- Shared acceptance: test on actual channel footage, ensure original audio/video preserved, no misleading content, measure sync, avoid aggressive music-video effects unless chosen, verify Windows and actual desktop controls.
+Current outstanding: performer action/hand recognition, real vocal semantics, depth occlusion stability, object/motif recognition, natural relighting and transition selection. Keep references 7–11 on hold until next review.

@@ -1,0 +1,8 @@
+# R48 — reviewed production chain and full-app regression recovery
+
+R47 cinematic scene, creative film, tracked timeline, track, object memory and relative depth workflows passed; full application and Windows packaging stopped at the same Clip Studio ready-step assertion. The test DOM omitted media and select operations now required by Sequence reset. Restore those operations, surface reset failures instead of retrying indefinitely, and discard stale upload/poll replies across close/reopen.
+
+- Bind single-shot ComfyUI submissions to the reviewed workflow hash. Record ordered reference versions in new campaign and individual takes. A changed reference order, version or shot provenance cannot be automatically recommended; old owner selections remain explicit and warned, legacy takes stay reviewable. This checks provenance, not visual identity.
+- Accept an exact, reviewed whole-film recommendation set atomically through the existing board command and revision guard. Owner selections and protected footage remain untouched. Assemble only eligible selected shots, without reassembling protected picture. Browser regression exercises the new acceptance path through assembly and native video export.
+- Final export publication now uses no-clobber hard links, with cancellation checks and rollback before the MP4 commit marker. Requires hard-link-capable project filesystem, same as R47 generated delivery.
+- Two focused local selection-helper tests passed; exact blob hashes are checked before publishing. Full source, Windows installer, actual browser captures and real ComfyUI/Blender runtime still require exact-head validation. No change to music/lyric clocks, rendering quality settings or approved media. No merge.
