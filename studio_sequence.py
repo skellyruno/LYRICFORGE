@@ -90,7 +90,8 @@ def validate(state,assets,*,check_versions=True):
     participants=[x for x in state['layers'] if x['kind']=='participant']
     if len(participants)>4 or sum(x['length'] for x in participants)>720:raise ValueError('Live participant budget: four layers and 24 combined seconds')
     editorial_layers=[x for x in state['layers'] if x['kind']=='editorial']
-    if len(editorial_layers)>4 or sum(x['length'] for x in editorial_layers)>720:raise ValueError('Editorial budget: four layers and 24 combined seconds')
+    legacy=[x for x in editorial_layers if x.get('mode') not in editorial.MODES];new=[x for x in editorial_layers if x.get('mode') in editorial.MODES]
+    if len(editorial_layers)>6 or len(legacy)>4 or sum(x['length'] for x in legacy)>720 or sum(x['length'] for x in new)>3600:raise ValueError('Editorial budget: six layers, 24 legacy and 120 new-direction seconds')
     tracks=[x for x in state['layers'] if x['kind']=='tracked']
     if len(tracks)>8 or sum(x['length'] for x in tracks)>1800:raise ValueError('Tracking budget: eight graphics and 60 combined seconds per sequence')
     # One music bed at any instant; multiple independently editable clips allowed.

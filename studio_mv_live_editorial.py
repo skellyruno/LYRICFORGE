@@ -1,10 +1,14 @@
 """Opt-in editorial layers on the saved 30fps sequence; no new media or audio."""
 import math
 from pathlib import Path
+from studio_evolution import MODES
 
 
 def config(layer):
     mode=layer.get('mode','collage');delay=layer.get('delay_frames',8)
+    if mode in MODES:
+        from studio_evolution import config as evolution_config
+        return evolution_config(layer)
     if mode not in ('ghost','collage') or type(delay) is not int or not 1<=delay<=16:raise ValueError('Invalid editorial mode or delay')
     result={'mode':mode,'delay_frames':delay}
     if mode=='ghost':
@@ -19,7 +23,9 @@ def config(layer):
 
 def validate(state,layer):
     cfg=config(layer);at=layer['at'];length=layer['length']
-    if type(at) is not int or type(length) is not int or at<0 or not cfg['delay_frames']+3<=length<=300:raise ValueError('Editorial shot must exceed delay and be at most 10 seconds')
+    limit=900 if cfg['mode'] in MODES else 300
+    minimum=24 if cfg['mode'] in MODES else cfg['delay_frames']+3
+    if type(at) is not int or type(length) is not int or at<0 or not minimum<=length<=limit:raise ValueError('Editorial shot must be within its supported duration')
     cursor=0;inside=False
     for p in state['base']['pieces']:
         end=cursor+p['length'];inside|=cursor<=at and at+length<=end;cursor=end
@@ -31,6 +37,9 @@ def validate(state,layer):
 
 
 def render(base,layer,output,width,height,*,cancel=lambda:None,performer_factory=None):
+    if layer.get('mode') in MODES:
+        from studio_evolution import render as evolution_render
+        return evolution_render(base,layer,output,width,height,cancel=cancel)
     from studio_mv_scene_render import render_recipe
     cfg=config(layer);length=layer['length'];at=layer['at']
     shot={'mode':cfg['mode'],'delay_frames':cfg['delay_frames']}
